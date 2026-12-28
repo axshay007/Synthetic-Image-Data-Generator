@@ -1,6 +1,11 @@
 # Core data generator engine (augment mode, auditing, dHash dedup, contact sheets)
 pillow>=10.0.0
 
+# Web Studio UI
+fastapi>=0.110.0
+uvicorn>=0.27.0
+python-multipart>=0.0.9
+
 # Optional GAN training backend (required only for --mode gan or GAN branch of --mode hybrid)
 numpy>=1.24.0
 tensorflow>=2.12.0

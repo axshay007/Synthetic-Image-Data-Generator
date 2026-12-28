@@ -20,6 +20,11 @@ See [`BLUEPRINT.md`](BLUEPRINT.md) for the full Mermaid workflow diagram, small-
 
 ```text
 Synthetic-Image-Data-Generator/
+├── app.py                     # FastAPI Web Studio server
+├── web/
+│   ├── index.html             # Drag-and-drop Studio UI
+│   ├── styles.css             # Responsive design system
+│   └── app.js                 # Upload, generate, inspect, curate & ZIP export
 ├── data_generator/
 │   ├── __init__.py
 │   ├── config.py              # GeneratorConfig dataclass & validation
@@ -30,18 +35,19 @@ Synthetic-Image-Data-Generator/
 │   ├── visualization_utils.py # Side-by-side contact sheet builder
 │   └── pipeline.py            # End-to-end orchestrator
 ├── tests/
-│   └── test_data_generator.py # Unit & end-to-end test suite
+│   ├── test_data_generator.py # Pipeline unit & end-to-end tests
+│   └── test_web_app.py        # FastAPI Web Studio API tests
 ├── generate_data.py           # CLI entry point (supports --demo)
 ├── BLUEPRINT.md               # Architecture, workflow & roadmap
-├── requirements.txt           # Core Pillow + optional TF/NumPy GAN backend
+├── requirements.txt           # Core Pillow + Web Studio + optional TF/NumPy GAN
 └── README.md
 ```
 
 ## Installation
 
-Core mode (augmentation, auditing, deduplication, contact sheets — CPU friendly):
+Core & Web Studio (CPU friendly):
 ```bash
-pip install pillow>=10.0.0
+pip install pillow>=10.0.0 fastapi>=0.110.0 uvicorn>=0.27.0 python-multipart>=0.0.9
 ```
 
 Full setup (including optional TensorFlow DiffAugment-GAN backend, GPU recommended):
@@ -49,7 +55,18 @@ Full setup (including optional TensorFlow DiffAugment-GAN backend, GPU recommend
 pip install -r requirements.txt
 ```
 
-## Quick Start
+## Web Studio (Upload & Generate in Browser)
+
+Start the web server:
+```bash
+python3 -m uvicorn app:app --host 0.0.0.0 --port 8000
+```
+Then open `http://localhost:8000` in your browser to:
+- Drag & drop seed images under any class label (or click **Load Demo Dataset**).
+- Choose `Hybrid`, `Augment`, or `GAN` mode, domain preset, image size, and target count.
+- Inspect generated images with quality/uniqueness metrics (`dHash`, sharpness, contrast, seed distance), exclude unwanted samples, view the side-by-side contact sheet, and download a ready-to-train **ZIP** archive.
+
+## CLI Quick Start
 
 ### 1. Run the built-in demo (no real dataset or GPU required)
 ```bash

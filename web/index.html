@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Synthetic Image Studio — Dataset Generator</title>
+  <meta
+    name="description"
+    content="Upload seed images by class and expand small datasets into unique, quality-filtered synthetic image datasets using domain augmentation and DiffAugment GAN."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect width='24' height='24' rx='6' fill='%23e6f4f2'/%3E%3Crect x='4' y='4' width='7' height='7' rx='1.5' stroke='%230f766e' stroke-width='1.8'/%3E%3Crect x='13' y='13' width='7' height='7' rx='1.5' fill='%230f766e'/%3E%3Crect x='13' y='4' width='7' height='7' rx='1.5' fill='%230f766e' opacity='0.28'/%3E%3Crect x='4' y='13' width='7' height='7' rx='1.5' fill='%230f766e' opacity='0.28'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <rect x="3" y="3" width="8" height="8" rx="2" stroke="currentColor" stroke-width="2" />
+            <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-width="2" />
+            <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-width="2" />
+            <rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Synthetic Image Studio</h1>
+          <p class="brand-subtitle">Expand small image sets into deduplicated training data</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="engineStatus" class="status-chip" title="Server generation backend status">
+          Checking engine…
+        </span>
+        <button id="demoBtnTop" type="button" class="btn btn-secondary">
+          Load Demo Dataset
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="studio-layout">
+    <!-- Left Control Rail -->
+    <aside class="control-rail" aria-label="Upload and generation controls">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>1. Seed Images</h2>
+          <button id="clearSeedsBtn" type="button" class="link-btn hidden">Clear all</button>
+        </div>
+
+        <label class="field-label" for="classNameInput">Class label</label>
+        <input
+          id="classNameInput"
+          type="text"
+          class="text-input"
+          value="injury"
+          placeholder="e.g., injury, fungal_infection"
+          list="existingClasses"
+          autocomplete="off"
+        />
+        <datalist id="existingClasses"></datalist>
+
+        <div class="quick-labels" aria-label="Suggested class names">
+          <button type="button" class="quick-chip" data-class="injury">injury</button>
+          <button type="button" class="quick-chip" data-class="fungal_infection">fungal_infection</button>
+          <button type="button" class="quick-chip" data-class="rash">rash</button>
+        </div>
+
+        <div
+          id="dropzone"
+          class="dropzone"
+          role="button"
+          tabindex="0"
+          aria-label="Upload seed images by clicking or dragging files here"
+        >
+          <input id="fileInput" type="file" accept="image/*" multiple hidden />
+          <div class="dropzone-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+              <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M4 16.5v1.75A1.75 1.75 0 0 0 5.75 20h12.5A1.75 1.75 0 0 0 20 18.25V16.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </div>
+          <p class="dropzone-title">Drop images or browse</p>
+          <p class="dropzone-meta">PNG, JPG, WebP, BMP · up to 20 MB each</p>
+        </div>
+
+        <div id="classSummaryList" class="class-list hidden" aria-live="polite"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>2. Generation Settings</h2>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">Generation mode</span>
+          <div class="segmented" role="radiogroup" aria-label="Generation mode">
+            <button type="button" class="seg-btn active" data-mode="hybrid">Hybrid</button>
+            <button type="button" class="seg-btn" data-mode="augment">Augment</button>
+            <button type="button" class="seg-btn" data-mode="gan" id="ganModeBtn">GAN</button>
+          </div>
+          <p id="modeHint" class="field-hint">
+            Blends DiffAugment GAN and domain augmentation; auto-falls back on small sets or CPU servers.
+          </p>
+        </div>
+
+        <div class="field-row">
+          <div class="field-group">
+            <label class="field-label" for="presetSelect">Domain preset</label>
+            <select id="presetSelect" class="select-input">
+              <option value="medical_skin" selected>Medical / Skin</option>
+              <option value="general">General</option>
+              <option value="strict">Strict</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="imageSizeSelect">Image size</label>
+            <select id="imageSizeSelect" class="select-input">
+              <option value="64">64 × 64</option>
+              <option value="128" selected>128 × 128</option>
+              <option value="256">256 × 256</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <div class="range-head">
+            <label class="field-label" for="targetCountInput">Target images per class</label>
+            <input id="targetCountNumber" type="number" class="mono-num-input" min="1" max="500" value="40" />
+          </div>
+          <input id="targetCountInput" type="range" min="5" max="200" step="5" value="40" class="range-slider" />
+        </div>
+
+        <label class="checkbox-row">
+          <input id="includeSeedsCheck" type="checkbox" />
+          <span>Include original seed images in output</span>
+        </label>
+
+        <details class="advanced-box">
+          <summary>Quality, uniqueness & GAN tuning</summary>
+          <div class="advanced-grid">
+            <div class="field-group">
+              <label class="field-label" for="minHashInput">Min duplicate distance</label>
+              <input id="minHashInput" type="number" class="text-input mono" min="0" max="32" value="2" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="minSeedHashInput">Min seed distance</label>
+              <input id="minSeedHashInput" type="number" class="text-input mono" min="0" max="32" value="1" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="minSharpnessInput">Min sharpness</label>
+              <input id="minSharpnessInput" type="number" class="text-input mono" min="0" max="50" step="0.5" value="1.5" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="minContrastInput">Min contrast std</label>
+              <input id="minContrastInput" type="number" class="text-input mono" min="0" max="80" step="0.5" value="5" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ganRatioInput">GAN ratio (hybrid)</label>
+              <input id="ganRatioInput" type="number" class="text-input mono" min="0" max="1" step="0.1" value="0.5" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ganEpochsInput">GAN epochs</label>
+              <input id="ganEpochsInput" type="number" class="text-input mono" min="1" max="1000" value="100" />
+            </div>
+          </div>
+        </details>
+
+        <button id="generateBtn" type="button" class="btn btn-primary btn-full" disabled>
+          <span class="btn-spinner hidden" id="generateSpinner" aria-hidden="true"></span>
+          <span id="generateBtnLabel">Generate Dataset</span>
+        </button>
+      </section>
+    </aside>
+
+    <!-- Right Workspace -->
+    <section class="workspace" aria-label="Dataset preview and generated output">
+      <!-- Empty State -->
+      <div id="emptyState" class="empty-state">
+        <div class="empty-illustration" aria-hidden="true">
+          <div class="mock-card mock-a"></div>
+          <div class="mock-card mock-b"></div>
+          <div class="mock-card mock-c"></div>
+        </div>
+        <h2>Turn a handful of images into a clean, expanded dataset</h2>
+        <p>
+          Upload seed images grouped by class label (for example, <strong>injury</strong> and
+          <strong>fungal_infection</strong>), configure your uniqueness threshold, review every
+          generated image, and download a ready-to-train ZIP archive.
+        </p>
+        <div class="empty-steps">
+          <div class="step-item">
+            <span class="step-num">01</span>
+            <span>Upload 10–200+ seeds per class</span>
+          </div>
+          <div class="step-item">
+            <span class="step-num">02</span>
+            <span>Synthesize & deduplicate automatically</span>
+          </div>
+          <div class="step-item">
+            <span class="step-num">03</span>
+            <span>Curate & export ZIP + manifest</span>
+          </div>
+        </div>
+        <div class="empty-actions">
+          <button id="demoBtnEmpty" type="button" class="btn btn-primary">Try Sample Demo</button>
+          <button id="browseBtnEmpty" type="button" class="btn btn-secondary">Upload Your Images</button>
+        </div>
+      </div>
+
+      <!-- Active Workspace -->
+      <div id="activeWorkspace" class="hidden">
+        <!-- Run Metrics Banner (shown after generation) -->
+        <div id="runSummaryBar" class="summary-bar hidden">
+          <div class="metric-card">
+            <span class="metric-label">Generated</span>
+            <span id="metricGenerated" class="metric-value mono">0</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Selected for ZIP</span>
+            <span id="metricKept" class="metric-value mono">0</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Filter Accepted</span>
+            <span id="metricAccepted" class="metric-value mono">0/0</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Runtime</span>
+            <span id="metricTime" class="metric-value mono">0s</span>
+          </div>
+          <div class="summary-cta">
+            <button id="downloadZipBtn" type="button" class="btn btn-primary">
+              Download ZIP
+            </button>
+          </div>
+        </div>
+
+        <div id="runNotesBox" class="notes-banner hidden" role="status"></div>
+
+        <!-- Tabs & Filter Toolbar -->
+        <div class="workspace-toolbar">
+          <div class="tab-bar" role="tablist" aria-label="Workspace views">
+            <button type="button" class="tab-btn active" data-tab="seeds" id="tabSeeds">
+              Seeds <span id="tabSeedsCount" class="tab-count mono">0</span>
+            </button>
+            <button type="button" class="tab-btn hidden" data-tab="gallery" id="tabGallery">
+              Generated <span id="tabGalleryCount" class="tab-count mono">0</span>
+            </button>
+            <button type="button" class="tab-btn hidden" data-tab="contact" id="tabContact">
+              Contact Sheet
+            </button>
+          </div>
+
+          <div id="galleryFilters" class="filter-controls hidden">
+            <select id="filterClassSelect" class="select-input compact" aria-label="Filter by class">
+              <option value="all">All classes</option>
+            </select>
+            <select id="filterSourceSelect" class="select-input compact" aria-label="Filter by source">
+              <option value="all">All sources</option>
+              <option value="augment">Augment (AUG)</option>
+              <option value="gan">GAN</option>
+              <option value="seed">Original (SEED)</option>
+            </select>
+            <button id="restoreExcludedBtn" type="button" class="link-btn hidden">Restore excluded</button>
+          </div>
+        </div>
+
+        <!-- Seeds View -->
+        <div id="seedsView" class="view-panel"></div>
+
+        <!-- Generated Gallery View -->
+        <div id="galleryView" class="view-panel hidden">
+          <div id="galleryGrid" class="image-grid"></div>
+        </div>
+
+        <!-- Contact Sheet View -->
+        <div id="contactView" class="view-panel hidden">
+          <div class="contact-frame">
+            <img id="contactSheetImg" alt="Side-by-side contact sheet comparing real seeds and generated samples" />
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Image Inspector Modal -->
+  <div id="inspectorModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="inspectorTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="inspectorTitle">Image Details</h3>
+          <p id="inspectorSubtitle" class="mono modal-sub"></p>
+        </div>
+        <button id="closeModalBtn" type="button" class="icon-close" aria-label="Close inspector">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-preview">
+          <img id="inspectorImg" alt="Selected generated image preview" />
+        </div>
+        <div class="modal-meta">
+          <dl id="inspectorStats" class="stats-dl"></dl>
+          <button id="toggleExcludeModalBtn" type="button" class="btn btn-secondary btn-full">
+            Exclude from ZIP
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
