@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Generated outputs & demos
+demo_workspace/
+generated_dataset/
+expanded_data/
+expanded_gan_data/
+checkpoints_gen/
+raw_data/
+my_raw_data/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
