@@ -1,0 +1,7 @@
+# Optional Photorealistic Diffusion / LoRA backend (GPU strongly recommended)
+torch>=2.1.0
+diffusers>=0.27.0
+transformers>=4.38.0
+accelerate>=0.27.0
+peft>=0.9.0
+safetensors>=0.4.2

@@ -28,6 +28,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from data_generator.config import GeneratorConfig, VALID_MODES, VALID_PRESETS
+from data_generator.diffusion_backend import is_diffusion_backend_available
 from data_generator.gan_backend import is_gan_backend_available
 from data_generator.pipeline import DataGeneratorPipeline
 from generate_data import _create_demo_dataset
@@ -43,23 +44,31 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB per file
 SESSION_TTL_SECONDS = 4 * 3600  # 4 hours
 SAFE_ID_RE = re.compile(r"^[a-f0-9]{12,32}$")
 
-app = FastAPI(title="Synthetic Image Data Generator Studio", version="1.0.0")
+app = FastAPI(title="Synthetic Image Data Generator Studio", version="1.1.0")
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 
 class GenerateRequest(BaseModel):
     mode: str = "hybrid"
-    preset: str = "medical_skin"
+    preset: str = "photoreal_medical"
     target_per_class: int = Field(default=30, ge=1, le=500)
     image_size: int = Field(default=128, ge=32, le=512)
+    enable_realism_ops: bool = True
+    enable_tone_transfer: bool = True
+    tone_transfer_strength: float = Field(default=0.45, ge=0.0, le=1.0)
     gan_ratio: float = Field(default=0.5, ge=0.0, le=1.0)
     min_gan_samples: int = Field(default=50, ge=5, le=1000)
     gan_epochs: int = Field(default=100, ge=1, le=1000)
     latent_dim: int = Field(default=128, ge=8, le=512)
+    diffusion_prompt: Optional[str] = None
+    diffusion_strength: float = Field(default=0.45, ge=0.15, le=0.85)
+    diffusion_steps: int = Field(default=25, ge=5, le=100)
+    lora_path: Optional[str] = None
     min_hash_distance: int = Field(default=2, ge=0, le=64)
     min_seed_hash_distance: int = Field(default=1, ge=0, le=64)
     min_sharpness: float = Field(default=1.5, ge=0.0, le=100.0)
     min_contrast_std: float = Field(default=5.0, ge=0.0, le=128.0)
+    max_clipped_ratio: float = Field(default=0.25, ge=0.0, le=1.0)
     include_original_seeds: bool = False
     seed: int = 42
 
@@ -305,14 +314,22 @@ def generate_dataset(session_id: str, req: GenerateRequest):
         preset=req.preset,
         target_per_class=req.target_per_class,
         image_size=req.image_size,
+        enable_realism_ops=req.enable_realism_ops,
+        enable_tone_transfer=req.enable_tone_transfer,
+        tone_transfer_strength=req.tone_transfer_strength,
         gan_ratio=req.gan_ratio,
         min_gan_samples=req.min_gan_samples,
         gan_epochs=req.gan_epochs,
         latent_dim=req.latent_dim,
+        diffusion_prompt=req.diffusion_prompt or None,
+        diffusion_strength=req.diffusion_strength,
+        diffusion_steps=req.diffusion_steps,
+        lora_path=req.lora_path or None,
         min_hash_distance=req.min_hash_distance,
         min_seed_hash_distance=req.min_seed_hash_distance,
         min_sharpness=req.min_sharpness,
         min_contrast_std=req.min_contrast_std,
+        max_clipped_ratio=req.max_clipped_ratio,
         include_original_seeds=req.include_original_seeds,
         seed=req.seed,
         export_contact_sheet=True,
@@ -351,6 +368,8 @@ def generate_dataset(session_id: str, req: GenerateRequest):
         "total_generated_images": report["total_generated_images"],
         "gan_backend_available": report["gan_backend_available"],
         "gan_backend_status": report["gan_backend_status"],
+        "diffusion_backend_available": report["diffusion_backend_available"],
+        "diffusion_backend_status": report["diffusion_backend_status"],
         "contact_sheet_url": (
             f"/api/sessions/{session_id}/contact-sheet/{run_id}"
             if report.get("contact_sheet_path")

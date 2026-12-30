@@ -105,13 +105,15 @@
 
         <div class="field-group">
           <span class="field-label">Generation mode</span>
-          <div class="segmented" role="radiogroup" aria-label="Generation mode">
+          <div class="segmented mode-grid" role="radiogroup" aria-label="Generation mode">
             <button type="button" class="seg-btn active" data-mode="hybrid">Hybrid</button>
+            <button type="button" class="seg-btn" data-mode="realistic">Realistic</button>
             <button type="button" class="seg-btn" data-mode="augment">Augment</button>
+            <button type="button" class="seg-btn" data-mode="diffusion" id="diffusionModeBtn">Diffusion</button>
             <button type="button" class="seg-btn" data-mode="gan" id="ganModeBtn">GAN</button>
           </div>
           <p id="modeHint" class="field-hint">
-            Blends DiffAugment GAN and domain augmentation; auto-falls back on small sets or CPU servers.
+            Uses Diffusion or GAN when installed; automatically falls back to physics-based Realistic synthesis on CPU.
           </p>
         </div>
 
@@ -119,7 +121,8 @@
           <div class="field-group">
             <label class="field-label" for="presetSelect">Domain preset</label>
             <select id="presetSelect" class="select-input">
-              <option value="medical_skin" selected>Medical / Skin</option>
+              <option value="photoreal_medical" selected>Photoreal Medical</option>
+              <option value="medical_skin">Medical / Skin</option>
               <option value="general">General</option>
               <option value="strict">Strict</option>
             </select>
@@ -144,19 +147,29 @@
         </div>
 
         <label class="checkbox-row">
+          <input id="realismOpsCheck" type="checkbox" checked />
+          <span>Elastic contour, lighting gradient &amp; camera optics</span>
+        </label>
+
+        <label class="checkbox-row">
+          <input id="toneTransferCheck" type="checkbox" checked />
+          <span>Cross-seed skin &amp; lighting tone matching</span>
+        </label>
+
+        <label class="checkbox-row">
           <input id="includeSeedsCheck" type="checkbox" />
           <span>Include original seed images in output</span>
         </label>
 
         <details class="advanced-box">
-          <summary>Quality, uniqueness & GAN tuning</summary>
+          <summary>Quality, uniqueness, Diffusion &amp; GAN tuning</summary>
           <div class="advanced-grid">
             <div class="field-group">
-              <label class="field-label" for="minHashInput">Min duplicate distance</label>
+              <label class="field-label" for="minHashInput">Min duplicate dist</label>
               <input id="minHashInput" type="number" class="text-input mono" min="0" max="32" value="2" />
             </div>
             <div class="field-group">
-              <label class="field-label" for="minSeedHashInput">Min seed distance</label>
+              <label class="field-label" for="minSeedHashInput">Min seed dist</label>
               <input id="minSeedHashInput" type="number" class="text-input mono" min="0" max="32" value="1" />
             </div>
             <div class="field-group">
@@ -168,7 +181,23 @@
               <input id="minContrastInput" type="number" class="text-input mono" min="0" max="80" step="0.5" value="5" />
             </div>
             <div class="field-group">
-              <label class="field-label" for="ganRatioInput">GAN ratio (hybrid)</label>
+              <label class="field-label" for="toneStrengthInput">Tone match strength</label>
+              <input id="toneStrengthInput" type="number" class="text-input mono" min="0" max="1" step="0.05" value="0.45" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="diffusionStrengthInput">Img2Img strength</label>
+              <input id="diffusionStrengthInput" type="number" class="text-input mono" min="0.15" max="0.85" step="0.05" value="0.45" />
+            </div>
+            <div class="field-group span-2">
+              <label class="field-label" for="diffusionPromptInput">Diffusion prompt (optional, use {class})</label>
+              <input id="diffusionPromptInput" type="text" class="text-input" placeholder="close-up clinical photo of {class}, DSLR" />
+            </div>
+            <div class="field-group span-2">
+              <label class="field-label" for="loraPathInput">LoRA weights path (optional)</label>
+              <input id="loraPathInput" type="text" class="text-input mono" placeholder="lora_injury/" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ganRatioInput">AI ratio (hybrid)</label>
               <input id="ganRatioInput" type="number" class="text-input mono" min="0" max="1" step="0.1" value="0.5" />
             </div>
             <div class="field-group">
@@ -194,11 +223,11 @@
           <div class="mock-card mock-b"></div>
           <div class="mock-card mock-c"></div>
         </div>
-        <h2>Turn a handful of images into a clean, expanded dataset</h2>
+        <h2>Turn a handful of images into a realistic, expanded dataset</h2>
         <p>
           Upload seed images grouped by class label (for example, <strong>injury</strong> and
-          <strong>fungal_infection</strong>), configure your uniqueness threshold, review every
-          generated image, and download a ready-to-train ZIP archive.
+          <strong>fungal_infection</strong>). Apply camera-authentic optics, cross-seed tone
+          matching, or pretrained Diffusion + LoRA, then review every sample by Realism Score.
         </p>
         <div class="empty-steps">
           <div class="step-item">
@@ -207,11 +236,11 @@
           </div>
           <div class="step-item">
             <span class="step-num">02</span>
-            <span>Synthesize & deduplicate automatically</span>
+            <span>Synthesize, score &amp; deduplicate</span>
           </div>
           <div class="step-item">
             <span class="step-num">03</span>
-            <span>Curate & export ZIP + manifest</span>
+            <span>Curate &amp; export ZIP + manifest</span>
           </div>
         </div>
         <div class="empty-actions">
@@ -227,6 +256,10 @@
           <div class="metric-card">
             <span class="metric-label">Generated</span>
             <span id="metricGenerated" class="metric-value mono">0</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Avg Realism</span>
+            <span id="metricRealism" class="metric-value mono accent-text">—</span>
           </div>
           <div class="metric-card">
             <span class="metric-label">Selected for ZIP</span>
@@ -269,9 +302,16 @@
             </select>
             <select id="filterSourceSelect" class="select-input compact" aria-label="Filter by source">
               <option value="all">All sources</option>
-              <option value="augment">Augment (AUG)</option>
+              <option value="realistic">Realistic (REA)</option>
+              <option value="diffusion">Diffusion (DIF)</option>
               <option value="gan">GAN</option>
+              <option value="augment">Augment (AUG)</option>
               <option value="seed">Original (SEED)</option>
+            </select>
+            <select id="sortGallerySelect" class="select-input compact" aria-label="Sort generated images">
+              <option value="default">Sort: Order</option>
+              <option value="realism_desc">Sort: Highest Realism</option>
+              <option value="novelty_desc">Sort: Most Novel</option>
             </select>
             <button id="restoreExcludedBtn" type="button" class="link-btn hidden">Restore excluded</button>
           </div>

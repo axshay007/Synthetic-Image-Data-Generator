@@ -1,8 +1,18 @@
 import math
 import random
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Optional, Tuple
 from PIL import Image, ImageEnhance, ImageFilter
+
+from .realism_ops import (
+    apply_camera_jpeg_and_noise,
+    apply_color_temperature_shift,
+    apply_directional_lighting,
+    apply_elastic_mesh_warp,
+    apply_realistic_local_contrast,
+    apply_vignette,
+    transfer_color_tone,
+)
 
 
 @dataclass(frozen=True)
@@ -27,6 +37,25 @@ class AugmentationPreset:
 
 
 PRESETS = {
+    # Designed for camera-authentic medical/skin photography: zero artificial
+    # cutout boxes, gentle natural optics, and subtle lighting/contour variety.
+    "photoreal_medical": AugmentationPreset(
+        max_rotation_deg=18.0,
+        allow_hflip=True,
+        allow_vflip=True,
+        crop_scale_range=(0.76, 0.94),
+        brightness_range=(0.88, 1.12),
+        contrast_range=(0.90, 1.12),
+        color_range=(0.90, 1.10),
+        sharpness_range=(0.88, 1.25),
+        perspective_strength=0.045,
+        blur_prob=0.14,
+        max_blur_radius=0.8,
+        noise_prob=0.0,
+        noise_strength=4.5,
+        cutout_prob=0.0,
+        max_cutout_frac=0.0,
+    ),
     # Conservative color/lighting & geometry so skin lesions, injuries, and fungal
     # infections keep clinically recognizable color and border characteristics.
     "medical_skin": AugmentationPreset(
@@ -224,12 +253,24 @@ class DomainAugmenter:
         self.target_size = target_size
         self.rng = random.Random(seed)
 
-    def augment(self, image: Image.Image) -> Image.Image:
+    def augment(
+        self,
+        image: Image.Image,
+        reference_image: Optional[Image.Image] = None,
+        enable_realism_ops: bool = False,
+        enable_tone_transfer: bool = False,
+        tone_transfer_strength: float = 0.45,
+    ) -> Image.Image:
         """Create a single randomized, label-preserving synthetic variant."""
         p = self.preset
         img = image.convert("RGB")
         if img.size != (self.target_size, self.target_size):
             img = img.resize((self.target_size, self.target_size), Image.Resampling.BICUBIC)
+
+        # 0. Optional cross-seed skin/lighting tone transfer (before geometry)
+        if enable_tone_transfer and reference_image is not None and self.rng.random() < 0.78:
+            strength = self.rng.uniform(tone_transfer_strength * 0.45, tone_transfer_strength)
+            img = transfer_color_tone(img, reference_image, strength=strength)
 
         # 1. Flips
         if p.allow_hflip and self.rng.random() < 0.5:
@@ -237,41 +278,68 @@ class DomainAugmenter:
         if p.allow_vflip and self.rng.random() < 0.5:
             img = img.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
 
-        # 2. Rotation with natural edge fill
+        # 2. Rotation with natural edge fill (+ interior trim in realism mode to avoid flat corners)
         angle = self.rng.uniform(-p.max_rotation_deg, p.max_rotation_deg)
         if abs(angle) > 0.5:
             fill = _mean_border_color(img)
             img = img.rotate(angle, resample=Image.Resampling.BICUBIC, expand=False, fillcolor=fill)
+            if enable_realism_ops:
+                rad = math.radians(abs(angle))
+                denom = math.cos(rad) + math.sin(rad)
+                safe_scale = max(0.72, min(0.96, 1.0 / max(1.0, denom)))
+                w, h = img.size
+                cw = max(8, int(w * safe_scale))
+                ch = max(8, int(h * safe_scale))
+                left = (w - cw) // 2
+                top = (h - ch) // 2
+                img = img.crop((left, top, left + cw, top + ch)).resize((w, h), Image.Resampling.BICUBIC)
 
-        # 3. Subtle perspective warp (simulates camera angle variation)
-        if p.perspective_strength > 0 and self.rng.random() < 0.55:
+        # 3. Organic elastic surface deformation (simulates curved tissue / pose variation)
+        if enable_realism_ops and self.rng.random() < 0.75:
+            img = apply_elastic_mesh_warp(img, self.rng, grid_cells=4, strength=0.042)
+
+        # 4. Subtle perspective warp (simulates camera angle variation)
+        if p.perspective_strength > 0 and self.rng.random() < (0.45 if enable_realism_ops else 0.55):
             img = _apply_perspective(img, p.perspective_strength, self.rng)
 
-        # 4. Random zoom/crop (simulates distance & framing shifts)
+        # 5. Random zoom/crop (simulates distance & framing shifts)
         if self.rng.random() < 0.85:
             img = _apply_random_crop(img, p.crop_scale_range, self.rng)
 
-        # 5. Photometric variations (simulates different lighting/cameras)
+        # 6. Photometric variations (simulates different lighting/cameras)
         img = ImageEnhance.Brightness(img).enhance(self.rng.uniform(*p.brightness_range))
         img = ImageEnhance.Contrast(img).enhance(self.rng.uniform(*p.contrast_range))
         img = ImageEnhance.Color(img).enhance(self.rng.uniform(*p.color_range))
         img = ImageEnhance.Sharpness(img).enhance(self.rng.uniform(*p.sharpness_range))
 
-        # 6. Mild blur or micro-noise
+        # 7. Real-world lighting gradient, white balance, gamma & lens vignette
+        if enable_realism_ops:
+            if self.rng.random() < 0.80:
+                img = apply_directional_lighting(img, self.rng, max_strength=0.22)
+            if self.rng.random() < 0.65:
+                img = apply_color_temperature_shift(img, self.rng, max_shift=0.075)
+            if self.rng.random() < 0.60:
+                img = apply_realistic_local_contrast(img, self.rng, amount_range=(0.88, 1.15))
+            if self.rng.random() < 0.55:
+                img = apply_vignette(img, self.rng, max_darkening=0.18)
+
+        # 8. Mild blur or micro-noise
         if self.rng.random() < p.blur_prob:
             radius = self.rng.uniform(0.3, p.max_blur_radius)
             img = img.filter(ImageFilter.GaussianBlur(radius=radius))
 
-        if self.rng.random() < p.noise_prob:
+        if enable_realism_ops:
+            if self.rng.random() < 0.72:
+                img = apply_camera_jpeg_and_noise(img, self.rng, max_noise=4.2)
+        elif self.rng.random() < p.noise_prob:
             img = _apply_additive_noise(img, p.noise_strength, self.rng)
 
-        # 7. Occasional small cutout (occlusion robustness)
-        if p.cutout_prob > 0 and self.rng.random() < p.cutout_prob:
+        # 9. Occasional small cutout (disabled in photoreal_medical preset)
+        if not enable_realism_ops and p.cutout_prob > 0 and self.rng.random() < p.cutout_prob:
             img = _apply_cutout(img, p.max_cutout_frac, self.rng)
 
         # Ensure final dimensions strictly match target_size
         if img.size != (self.target_size, self.target_size):
             img = img.resize((self.target_size, self.target_size), Image.Resampling.BICUBIC)
 
-        # Avoid subtle degenerate clipping
         return img

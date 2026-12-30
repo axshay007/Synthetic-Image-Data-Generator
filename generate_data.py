@@ -90,16 +90,23 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--input", type=str, default="raw_data", help="Input seed dataset folder")
     parser.add_argument("--output", type=str, default="generated_dataset", help="Output dataset folder")
     parser.add_argument("--mode", choices=VALID_MODES, default="hybrid", help="Generation mode")
-    parser.add_argument("--preset", choices=VALID_PRESETS, default="medical_skin", help="Augmentation preset")
+    parser.add_argument("--preset", choices=VALID_PRESETS, default="photoreal_medical", help="Augmentation preset")
     parser.add_argument("--target_per_class", type=int, default=200, help="Synthetic images to export per class")
     parser.add_argument("--image_size", type=int, default=128, help="Output image width/height in pixels")
-    parser.add_argument("--gan_ratio", type=float, default=0.5, help="Fraction of GAN images in hybrid mode")
+    parser.add_argument("--no_realism_ops", action="store_true", help="Disable elastic warp, lighting gradients, WB & ISP noise")
+    parser.add_argument("--no_tone_transfer", action="store_true", help="Disable cross-seed skin/lighting tone transfer")
+    parser.add_argument("--tone_transfer_strength", type=float, default=0.45, help="Strength of cross-seed tone transfer (0-1)")
+    parser.add_argument("--gan_ratio", type=float, default=0.5, help="Fraction of AI-generated images in hybrid mode")
     parser.add_argument("--min_gan_samples", type=int, default=50, help="Minimum seed count to enable GAN in hybrid mode")
     parser.add_argument("--epochs", type=int, default=150, help="GAN training epochs per class")
     parser.add_argument("--batch_size", type=int, default=16, help="GAN mini-batch size")
     parser.add_argument("--latent_dim", type=int, default=128, help="GAN latent vector size")
     parser.add_argument("--no_diffaugment", action="store_true", help="Disable DiffAugment during GAN training")
     parser.add_argument("--save_models", type=str, default=None, help="Directory to save trained GAN weights")
+    parser.add_argument("--diffusion_prompt", type=str, default=None, help="Custom prompt for diffusion mode (supports {class})")
+    parser.add_argument("--diffusion_strength", type=float, default=0.45, help="Img2Img denoise strength (0.15-0.85)")
+    parser.add_argument("--diffusion_steps", type=int, default=25, help="Diffusion inference steps")
+    parser.add_argument("--lora_path", type=str, default=None, help="Optional LoRA weights path/dir for diffusion mode")
     parser.add_argument("--min_hash_distance", type=int, default=3, help="Min dHash Hamming distance between kept fakes")
     parser.add_argument("--min_seed_hash_distance", type=int, default=1, help="Min dHash Hamming distance vs raw seeds")
     parser.add_argument("--include_seeds", action="store_true", help="Also copy original seed images into output")
@@ -130,12 +137,19 @@ def main() -> None:
         image_size=args.image_size,
         seed=args.seed,
         include_original_seeds=args.include_seeds,
+        enable_realism_ops=not args.no_realism_ops,
+        enable_tone_transfer=not args.no_tone_transfer,
+        tone_transfer_strength=args.tone_transfer_strength,
         gan_ratio=args.gan_ratio,
         min_gan_samples=args.min_gan_samples,
         gan_epochs=args.epochs,
         gan_batch_size=args.batch_size,
         latent_dim=args.latent_dim,
         use_diffaugment=not args.no_diffaugment,
+        diffusion_prompt=args.diffusion_prompt,
+        diffusion_strength=args.diffusion_strength,
+        diffusion_steps=args.diffusion_steps,
+        lora_path=args.lora_path,
         min_hash_distance=args.min_hash_distance,
         min_seed_hash_distance=args.min_seed_hash_distance,
     )

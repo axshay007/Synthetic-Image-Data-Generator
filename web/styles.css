@@ -636,7 +636,7 @@ body {
   padding: 14px 18px;
   margin-bottom: 12px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
   align-items: center;
   gap: 16px;
   box-shadow: var(--shadow-sm);
@@ -834,6 +834,48 @@ body {
 
 .tile-badge.seed {
   background: rgba(30, 64, 175, 0.88);
+}
+
+.tile-badge.realistic {
+  background: rgba(15, 118, 110, 0.94);
+}
+
+.tile-badge.diffusion {
+  background: rgba(14, 116, 144, 0.94);
+}
+
+.tile-score {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: #ffffff;
+  background: rgba(15, 20, 26, 0.72);
+  padding: 1px 5px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.mode-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mode-grid .seg-btn {
+  flex: 1 1 30%;
+  min-width: 72px;
+  font-size: 12px;
+}
+
+.advanced-grid .span-2 {
+  grid-column: 1 / -1;
+}
+
+.accent-text {
+  color: var(--accent);
 }
 
 .tile-action {

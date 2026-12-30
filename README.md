@@ -7,39 +7,47 @@ A modular synthetic image dataset generator designed to expand small datasets (e
 ## Features
 
 - **Multi-class & flat dataset auditing** (`data_generator/dataset_manager.py`): validates images, fixes EXIF orientation, converts RGBA/grayscale to RGB, skips corrupt files, and warns on small seed counts.
-- **Domain-aware augmentation** (`data_generator/augmenter.py`): pure-Pillow CPU pipeline with `medical_skin`, `general`, and `strict` presets (flips, rotation with mean-border fill, subtle perspective warp, random crop/zoom, photometric jitter, blur, micro-noise, cutout).
+- **Physics-based Realistic CPU engine** (`data_generator/realism_ops.py` + `data_generator/augmenter.py`): `photoreal_medical` preset combining elastic organic mesh deformation, directional lighting/shadow gradients, color temperature shifts, optical lens vignetting, signal-aware sensor noise + JPEG ISP artifacts, interior rotation trim, and **cross-seed skin/lighting tone transfer**.
+- **Pretrained Diffusion Img2Img + LoRA backend** (`data_generator/diffusion_backend.py` + `scripts/train_lora.py`): lazy-imported Hugging Face `diffusers` backend for photorealistic novel synthesis from 20–200 seeds on a GPU. See [`docs/PHOTOREALISTIC_DIFFUSION_GUIDE.md`](docs/PHOTOREALISTIC_DIFFUSION_GUIDE.md).
 - **DiffAugment DCGAN backend** (`data_generator/gan_backend.py`): lazy-imported TensorFlow 2 backend supporting `64`/`128`/`256`px RGB output, differentiable augmentation (`color`, `translation`, `cutout`), one-sided label smoothing, EMA generator weights, checkpoint saving, and SLERP latent interpolation.
-- **Quality & uniqueness gate** (`data_generator/quality_filter.py`): rejects blank/low-contrast images, blurry images, verbatim seed copies, and near-duplicate generated samples via 64-bit perceptual `dHash`.
+- **Realism scoring & quality gate** (`data_generator/quality_filter.py`): rejects blank/low-contrast, blurry, overexposed/clipped, verbatim seed copies, and near-duplicate samples via 64-bit perceptual `dHash`, and assigns every image a **0–100 Realism Score**.
 - **Provenance & reporting**: exports `<class>/*.png`, `manifest.csv`, `summary_report.json`, and a visual side-by-side `contact_sheet.png`.
 
 ## Architecture & Blueprint
 
-See [`BLUEPRINT.md`](BLUEPRINT.md) for the full Mermaid workflow diagram, small-dataset feasibility matrix (20 vs. 200 vs. 1,000+ images), audit of improvements over the original SGAN repo, and roadmap (Diffusion LoRA, StyleGAN2-ADA, CLIP filtering, review UI).
+See [`BLUEPRINT.md`](BLUEPRINT.md) for the full Mermaid workflow diagram, small-dataset feasibility matrix (20 vs. 200 vs. 1,000+ images), audit of improvements over the original SGAN repo, and roadmap. For GPU photorealism, see [`docs/PHOTOREALISTIC_DIFFUSION_GUIDE.md`](docs/PHOTOREALISTIC_DIFFUSION_GUIDE.md).
 
 ## Project Structure
 
 ```text
 Synthetic-Image-Data-Generator/
-├── app.py                     # FastAPI Web Studio server
+├── app.py                        # FastAPI Web Studio server (v1.1.0)
 ├── web/
-│   ├── index.html             # Drag-and-drop Studio UI
-│   ├── styles.css             # Responsive design system
-│   └── app.js                 # Upload, generate, inspect, curate & ZIP export
+│   ├── index.html                # Drag-and-drop Studio UI
+│   ├── styles.css                # Responsive design system
+│   └── app.js                    # Upload, generate, sort by realism, curate & ZIP export
 ├── data_generator/
 │   ├── __init__.py
-│   ├── config.py              # GeneratorConfig dataclass & validation
-│   ├── dataset_manager.py     # Multi-class/flat folder scanner & auditor
-│   ├── augmenter.py           # Pure-Pillow domain augmentation engine
-│   ├── quality_filter.py      # dHash dedup, contrast & sharpness filtering
-│   ├── gan_backend.py         # DiffAugment DCGAN + EMA + SLERP (TensorFlow 2)
-│   ├── visualization_utils.py # Side-by-side contact sheet builder
-│   └── pipeline.py            # End-to-end orchestrator
+│   ├── config.py                 # GeneratorConfig dataclass & validation
+│   ├── dataset_manager.py        # Multi-class/flat folder scanner & auditor
+│   ├── realism_ops.py            # Elastic warp, lighting, WB, vignette, ISP noise & tone transfer
+│   ├── augmenter.py              # Pure-Pillow domain augmentation engine
+│   ├── quality_filter.py         # dHash dedup, clipping check & 0-100 Realism Score
+│   ├── gan_backend.py            # DiffAugment DCGAN + EMA + SLERP (TensorFlow 2)
+│   ├── diffusion_backend.py      # Stable Diffusion Img2Img + LoRA (PyTorch/Diffusers)
+│   ├── visualization_utils.py    # Side-by-side contact sheet builder
+│   └── pipeline.py               # End-to-end orchestrator
+├── scripts/
+│   └── train_lora.py             # GPU LoRA fine-tuning helper for 20-200 seed images
+├── docs/
+│   └── PHOTOREALISTIC_DIFFUSION_GUIDE.md
 ├── tests/
-│   ├── test_data_generator.py # Pipeline unit & end-to-end tests
-│   └── test_web_app.py        # FastAPI Web Studio API tests
-├── generate_data.py           # CLI entry point (supports --demo)
-├── BLUEPRINT.md               # Architecture, workflow & roadmap
-├── requirements.txt           # Core Pillow + Web Studio + optional TF/NumPy GAN
+│   ├── test_data_generator.py    # Pipeline, realism & quality tests
+│   └── test_web_app.py           # FastAPI Web Studio API tests
+├── generate_data.py              # CLI entry point (supports --demo)
+├── BLUEPRINT.md                  # Architecture, workflow & roadmap
+├── requirements.txt              # Core Pillow + Web Studio + optional TF/NumPy GAN
+├── requirements-diffusion.txt    # Optional GPU Stable Diffusion + LoRA deps
 └── README.md
 ```
 

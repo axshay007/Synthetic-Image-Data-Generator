@@ -3,6 +3,8 @@
     sessionId: null,
     ganAvailable: false,
     ganStatus: "",
+    diffusionAvailable: false,
+    diffusionStatus: "",
     mode: "hybrid",
     seeds: { total_seeds: 0, classes: [] },
     lastRun: null,
@@ -23,16 +25,23 @@
     fileInput: document.getElementById("fileInput"),
     classSummaryList: document.getElementById("classSummaryList"),
     ganModeBtn: document.getElementById("ganModeBtn"),
+    diffusionModeBtn: document.getElementById("diffusionModeBtn"),
     modeHint: document.getElementById("modeHint"),
     presetSelect: document.getElementById("presetSelect"),
     imageSizeSelect: document.getElementById("imageSizeSelect"),
     targetCountInput: document.getElementById("targetCountInput"),
     targetCountNumber: document.getElementById("targetCountNumber"),
+    realismOpsCheck: document.getElementById("realismOpsCheck"),
+    toneTransferCheck: document.getElementById("toneTransferCheck"),
     includeSeedsCheck: document.getElementById("includeSeedsCheck"),
     minHashInput: document.getElementById("minHashInput"),
     minSeedHashInput: document.getElementById("minSeedHashInput"),
     minSharpnessInput: document.getElementById("minSharpnessInput"),
     minContrastInput: document.getElementById("minContrastInput"),
+    toneStrengthInput: document.getElementById("toneStrengthInput"),
+    diffusionStrengthInput: document.getElementById("diffusionStrengthInput"),
+    diffusionPromptInput: document.getElementById("diffusionPromptInput"),
+    loraPathInput: document.getElementById("loraPathInput"),
     ganRatioInput: document.getElementById("ganRatioInput"),
     ganEpochsInput: document.getElementById("ganEpochsInput"),
     generateBtn: document.getElementById("generateBtn"),
@@ -43,6 +52,7 @@
     runSummaryBar: document.getElementById("runSummaryBar"),
     runNotesBox: document.getElementById("runNotesBox"),
     metricGenerated: document.getElementById("metricGenerated"),
+    metricRealism: document.getElementById("metricRealism"),
     metricKept: document.getElementById("metricKept"),
     metricAccepted: document.getElementById("metricAccepted"),
     metricTime: document.getElementById("metricTime"),
@@ -55,6 +65,7 @@
     galleryFilters: document.getElementById("galleryFilters"),
     filterClassSelect: document.getElementById("filterClassSelect"),
     filterSourceSelect: document.getElementById("filterSourceSelect"),
+    sortGallerySelect: document.getElementById("sortGallerySelect"),
     restoreExcludedBtn: document.getElementById("restoreExcludedBtn"),
     seedsView: document.getElementById("seedsView"),
     galleryView: document.getElementById("galleryView"),
@@ -94,18 +105,26 @@
 
   function updateModeHints() {
     const hints = {
-      hybrid: state.ganAvailable
-        ? "Blends DiffAugment GAN and domain augmentation per class."
-        : "Auto-uses domain augmentation here (install TensorFlow to enable GAN branch).",
-      augment: "Fast CPU domain augmentation with perceptual deduplication.",
-      gan: "Trains a per-class DiffAugment DCGAN from scratch (requires TensorFlow + GPU recommended).",
+      hybrid: state.diffusionAvailable
+        ? "Blends Stable Diffusion Img2Img + physics-based Realistic synthesis."
+        : state.ganAvailable
+          ? "Blends DiffAugment GAN + physics-based Realistic synthesis."
+          : "Auto-uses physics-based Realistic CPU synthesis (install Diffusers or TensorFlow to enable AI synthesis).",
+      realistic: "Fast CPU engine: elastic contours, directional lighting, WB shift, lens vignette, ISP noise & cross-seed tone matching.",
+      augment: "Classic CPU geometric/color augmentation with perceptual deduplication.",
+      diffusion: "Pretrained Stable Diffusion Img2Img + optional LoRA adapter (requires GPU + requirements-diffusion.txt).",
+      gan: "Trains a per-class DiffAugment DCGAN from scratch (requires TensorFlow + 200+ seeds recommended).",
     };
     els.modeHint.textContent = hints[state.mode] || "";
   }
 
   function setMode(mode) {
     if (mode === "gan" && !state.ganAvailable) {
-      toast("TensorFlow is not installed on this server. Use Hybrid or Augment mode.", "error");
+      toast("TensorFlow is not installed on this server. Try Realistic or Hybrid mode.", "error");
+      return;
+    }
+    if (mode === "diffusion" && !state.diffusionAvailable) {
+      toast("Diffusers/PyTorch not installed on this server. Install requirements-diffusion.txt on a GPU machine.", "error");
       return;
     }
     state.mode = mode;
@@ -139,7 +158,6 @@
     els.emptyState.classList.toggle("hidden", hasContent);
     els.activeWorkspace.classList.toggle("hidden", !hasContent);
 
-    // Datalist autocomplete
     els.existingClasses.innerHTML = "";
     classes.forEach((cls) => {
       const opt = document.createElement("option");
@@ -147,7 +165,6 @@
       els.existingClasses.appendChild(opt);
     });
 
-    // Sidebar class summary list
     els.classSummaryList.innerHTML = "";
     els.classSummaryList.classList.toggle("hidden", classes.length === 0);
     classes.forEach((cls) => {
@@ -182,7 +199,6 @@
       els.classSummaryList.appendChild(pill);
     });
 
-    // Main Seeds view
     els.seedsView.innerHTML = "";
     if (classes.length === 0) {
       const p = document.createElement("p");
@@ -264,6 +280,14 @@
     els.downloadZipBtn.disabled = kept === 0;
     els.restoreExcludedBtn.classList.toggle("hidden", state.excluded.size === 0);
 
+    const scores = state.lastRun.items
+      .filter((it) => !state.excluded.has(it.rel_path) && it.realism_score !== "" && it.realism_score != null)
+      .map((it) => parseFloat(it.realism_score))
+      .filter((n) => Number.isFinite(n));
+    els.metricRealism.textContent = scores.length
+      ? `${(scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1)}`
+      : "—";
+
     let evaluated = 0;
     let accepted = 0;
     Object.values(state.lastRun.classes || {}).forEach((cls) => {
@@ -276,16 +300,31 @@
     els.metricTime.textContent = `${state.lastRun.elapsed_seconds}s`;
   }
 
+  function sourceBadgeInfo(source) {
+    if (source === "gan") return { cls: "gan", label: "GAN" };
+    if (source === "diffusion") return { cls: "diffusion", label: "DIF" };
+    if (source === "realistic") return { cls: "realistic", label: "REA" };
+    if (source === "seed") return { cls: "seed", label: "SEED" };
+    return { cls: "aug", label: "AUG" };
+  }
+
   function renderGallery() {
     if (!state.lastRun) return;
     const classFilter = els.filterClassSelect.value;
     const sourceFilter = els.filterSourceSelect.value;
+    const sortBy = els.sortGallerySelect.value;
 
     const filtered = state.lastRun.items.filter((item) => {
       if (classFilter !== "all" && item.class_name !== classFilter) return false;
       if (sourceFilter !== "all" && item.source !== sourceFilter) return false;
       return true;
     });
+
+    if (sortBy === "realism_desc") {
+      filtered.sort((a, b) => (parseFloat(b.realism_score) || 0) - (parseFloat(a.realism_score) || 0));
+    } else if (sortBy === "novelty_desc") {
+      filtered.sort((a, b) => (parseFloat(b.nearest_seed_distance) || 0) - (parseFloat(a.nearest_seed_distance) || 0));
+    }
 
     els.galleryGrid.innerHTML = "";
     if (filtered.length === 0) {
@@ -307,10 +346,10 @@
       img.loading = "lazy";
       img.addEventListener("click", () => openInspector(item));
 
+      const badgeMeta = sourceBadgeInfo(item.source);
       const badge = document.createElement("span");
-      const srcClass = item.source === "gan" ? "gan" : item.source === "seed" ? "seed" : "aug";
-      badge.className = `tile-badge ${srcClass}`;
-      badge.textContent = item.source === "augment" ? "AUG" : item.source.toUpperCase();
+      badge.className = `tile-badge ${badgeMeta.cls}`;
+      badge.textContent = badgeMeta.label;
 
       const toggleBtn = document.createElement("button");
       toggleBtn.type = "button";
@@ -328,6 +367,15 @@
       cap.title = item.rel_path;
 
       tile.append(img, badge, toggleBtn, cap);
+
+      if (item.realism_score !== "" && item.realism_score != null) {
+        const scoreTag = document.createElement("span");
+        scoreTag.className = "tile-score";
+        scoreTag.title = "Realism Score (0-100)";
+        scoreTag.textContent = `${Math.round(parseFloat(item.realism_score))}`;
+        tile.appendChild(scoreTag);
+      }
+
       els.galleryGrid.appendChild(tile);
     });
   }
@@ -340,7 +388,6 @@
     els.tabGallery.classList.remove("hidden");
     els.tabContact.classList.toggle("hidden", !run.contact_sheet_url);
 
-    // Populate class filter dropdown
     els.filterClassSelect.innerHTML = '<option value="all">All classes</option>';
     Object.keys(run.classes || {}).forEach((clsName) => {
       const opt = document.createElement("option");
@@ -349,7 +396,6 @@
       els.filterClassSelect.appendChild(opt);
     });
 
-    // Notes & fallback messages as clean bulleted list
     const notes = [];
     Object.entries(run.classes || {}).forEach(([clsName, info]) => {
       (info.notes || []).forEach((n) => notes.push(`${clsName}: ${n}`));
@@ -406,9 +452,11 @@
 
     const pairs = [
       ["Source", item.source.toUpperCase()],
+      ["Realism score", item.realism_score !== "" && item.realism_score != null ? `${item.realism_score} / 100` : "—"],
       ["Parent seed", item.parent_image || "—"],
       ["Sharpness", item.sharpness || "—"],
       ["Contrast std", item.contrast_std || "—"],
+      ["Clipped pixels", item.clipped_ratio !== "" && item.clipped_ratio != null ? `${(parseFloat(item.clipped_ratio) * 100).toFixed(1)}%` : "—"],
       ["Seed dHash dist", item.nearest_seed_distance || "—"],
       ["Nearest fake dist", item.nearest_kept_distance || "—"],
       ["Perceptual dHash", item.dhash || "—"],
@@ -519,11 +567,17 @@
       preset: els.presetSelect.value,
       target_per_class: Math.max(1, Math.min(500, parseInt(els.targetCountNumber.value, 10) || 40)),
       image_size: parseInt(els.imageSizeSelect.value, 10) || 128,
+      enable_realism_ops: els.realismOpsCheck.checked,
+      enable_tone_transfer: els.toneTransferCheck.checked,
+      tone_transfer_strength: Math.max(0, Math.min(1, parseFloat(els.toneStrengthInput.value) || 0.45)),
       include_original_seeds: els.includeSeedsCheck.checked,
       min_hash_distance: Math.max(0, parseInt(els.minHashInput.value, 10) || 0),
       min_seed_hash_distance: Math.max(0, parseInt(els.minSeedHashInput.value, 10) || 0),
       min_sharpness: Math.max(0, parseFloat(els.minSharpnessInput.value) || 0),
       min_contrast_std: Math.max(0, parseFloat(els.minContrastInput.value) || 0),
+      diffusion_prompt: els.diffusionPromptInput.value.trim() || null,
+      diffusion_strength: Math.max(0.15, Math.min(0.85, parseFloat(els.diffusionStrengthInput.value) || 0.45)),
+      lora_path: els.loraPathInput.value.trim() || null,
       gan_ratio: Math.max(0, Math.min(1, parseFloat(els.ganRatioInput.value) || 0.5)),
       gan_epochs: Math.max(1, parseInt(els.ganEpochsInput.value, 10) || 100),
     };
@@ -629,6 +683,7 @@
 
     els.filterClassSelect.addEventListener("change", renderGallery);
     els.filterSourceSelect.addEventListener("change", renderGallery);
+    els.sortGallerySelect.addEventListener("change", renderGallery);
     els.restoreExcludedBtn.addEventListener("click", () => {
       state.excluded.clear();
       updateSummaryMetrics();
@@ -656,15 +711,19 @@
       ]);
       state.ganAvailable = Boolean(status.gan_available);
       state.ganStatus = status.gan_status || "";
+      state.diffusionAvailable = Boolean(status.diffusion_available);
+      state.diffusionStatus = status.diffusion_status || "";
       state.sessionId = session.session_id;
       state.seeds = session;
 
-      els.engineStatus.textContent = state.ganAvailable ? "GAN + Augment Ready" : "CPU Augment Ready";
+      const caps = ["CPU Realistic"];
+      if (state.diffusionAvailable) caps.push("Diffusion");
+      if (state.ganAvailable) caps.push("GAN");
+      els.engineStatus.textContent = `${caps.join(" + ")} Ready`;
       els.engineStatus.classList.add("ready");
-      els.engineStatus.title = state.ganStatus;
-      if (!state.ganAvailable) {
-        els.ganModeBtn.title = state.ganStatus;
-      }
+      els.engineStatus.title = `${state.diffusionStatus}\n${state.ganStatus}`;
+      if (!state.ganAvailable) els.ganModeBtn.title = state.ganStatus;
+      if (!state.diffusionAvailable) els.diffusionModeBtn.title = state.diffusionStatus;
       updateModeHints();
       renderSeeds();
     } catch (err) {

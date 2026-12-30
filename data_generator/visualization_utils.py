@@ -32,7 +32,7 @@ def build_contact_sheet(
 
     draw.text(
         (margin, 14),
-        "Synthetic Data Generator  |  Seed (Blue)  vs  Augment (Green) / GAN (Amber)",
+        "Synthetic Data Generator  |  Seed (Blue)  vs  Aug/Real (Green)  /  GAN (Amber)  /  Diffusion (Cyan)",
         fill=(235, 238, 245),
         font=font,
     )
@@ -56,10 +56,21 @@ def build_contact_sheet(
             x = label_w + margin + i * (tile_size + margin)
             tile = img.convert("RGB").resize((tile_size, tile_size), Image.Resampling.BICUBIC)
             canvas.paste(tile, (x, y_row_gen))
-            border_color = (245, 170, 60) if source == "gan" else (70, 210, 125)
+            if source == "gan":
+                border_color = (245, 170, 60)
+                label_txt = "GAN"
+            elif source == "diffusion":
+                border_color = (56, 202, 224)
+                label_txt = "DIF"
+            elif source == "realistic":
+                border_color = (45, 212, 168)
+                label_txt = "REA"
+            else:
+                border_color = (70, 210, 125)
+                label_txt = source.upper()[:3]
             draw.rectangle([x - 1, y_row_gen - 1, x + tile_size, y_row_gen + tile_size], outline=border_color, width=2)
             draw.rectangle([x + 4, y_row_gen + 4, x + 38, y_row_gen + 18], fill=(15, 18, 24))
-            draw.text((x + 8, y_row_gen + 6), source.upper()[:3], fill=border_color, font=font)
+            draw.text((x + 8, y_row_gen + 6), label_txt, fill=border_color, font=font)
 
         y_cursor += section_h + section_gap
 
