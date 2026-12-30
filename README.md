@@ -4,6 +4,9 @@ A modular synthetic image dataset generator designed to expand small datasets (e
 
 > Evolved from [`axshay007/Semi-Supervised-Learning-through-GANs`](https://github.com/axshay007/Semi-Supervised-Learning-through-GANs) (HAM10000 Melanoma SGAN), refactored into a standalone data-generation engine.
 
+**Live Web App (runs 100% in your browser — privacy-first, no upload to any server):**  
+https://axshay007.github.io/Synthetic-Image-Data-Generator/
+
 ## Features
 
 - **Multi-class & flat dataset auditing** (`data_generator/dataset_manager.py`): validates images, fixes EXIF orientation, converts RGBA/grayscale to RGB, skips corrupt files, and warns on small seed counts.
