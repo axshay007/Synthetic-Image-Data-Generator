@@ -19,7 +19,7 @@
     href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css?v=1.1.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.3.0" />
 </head>
 <body>
   <header class="topbar">
@@ -280,6 +280,34 @@
           </div>
         </div>
 
+        <!-- Local/On-Device Telemetry Strip (hidden automatically in STUDIO_MODE=server) -->
+        <div id="localTelemetryStrip" class="telemetry-strip hidden" aria-label="Local resource and triage metrics">
+          <div class="telemetry-item">
+            <span class="telemetry-label">Speed</span>
+            <span id="telThroughput" class="mono">—</span>
+          </div>
+          <div class="telemetry-item local-only">
+            <span class="telemetry-label">Latency</span>
+            <span id="telLatency" class="mono">—</span>
+          </div>
+          <div class="telemetry-item local-only">
+            <span class="telemetry-label">Peak RAM</span>
+            <span id="telMemory" class="mono">—</span>
+          </div>
+          <div class="telemetry-item local-only">
+            <span class="telemetry-label">Compute</span>
+            <span id="telDevice" class="mono">—</span>
+          </div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">Skip Diffusion</span>
+            <span id="telSkipDiff" class="mono accent-text">—</span>
+          </div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">Max Skew</span>
+            <span id="telSkew" class="mono">—</span>
+          </div>
+        </div>
+
         <div id="runNotesBox" class="notes-banner hidden" role="status"></div>
 
         <!-- Tabs & Filter Toolbar -->
@@ -362,6 +390,6 @@
   <!-- Toast Container -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=1.1.0"></script>
+  <script src="/static/app.js?v=1.3.0"></script>
 </body>
 </html>

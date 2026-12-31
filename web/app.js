@@ -56,6 +56,13 @@
     metricKept: document.getElementById("metricKept"),
     metricAccepted: document.getElementById("metricAccepted"),
     metricTime: document.getElementById("metricTime"),
+    localTelemetryStrip: document.getElementById("localTelemetryStrip"),
+    telThroughput: document.getElementById("telThroughput"),
+    telLatency: document.getElementById("telLatency"),
+    telMemory: document.getElementById("telMemory"),
+    telDevice: document.getElementById("telDevice"),
+    telSkipDiff: document.getElementById("telSkipDiff"),
+    telSkew: document.getElementById("telSkew"),
     downloadZipBtn: document.getElementById("downloadZipBtn"),
     tabSeeds: document.getElementById("tabSeeds"),
     tabGallery: document.getElementById("tabGallery"),
@@ -420,6 +427,28 @@
       els.contactSheetImg.src = `${run.contact_sheet_url}?t=${Date.now()}`;
     }
 
+    // Telemetry strip: hide internal memory/latency/compute in server mode
+    const isLocal = run.studio_mode !== "server" && Boolean(run.resource_metrics);
+    els.localTelemetryStrip.classList.remove("hidden");
+    els.telThroughput.textContent = run.throughput_img_per_sec != null ? `${run.throughput_img_per_sec} img/s` : "—";
+    document.querySelectorAll(".local-only").forEach((node) => {
+      node.classList.toggle("hidden", !isLocal);
+    });
+    if (isLocal) {
+      const rm = run.resource_metrics;
+      els.telLatency.textContent = `${rm.avg_latency_ms} ms (${Math.round(rm.avg_latency_us)} µs)`;
+      els.telMemory.textContent = `${rm.peak_memory_mb} MB`;
+      els.telDevice.textContent = String(rm.compute_device || "cpu").toUpperCase();
+    }
+    if (run.evaluation_summary) {
+      const es = run.evaluation_summary;
+      els.telSkipDiff.textContent = `${es.could_skip_diffusion_count}/${es.total_images} (${es.could_skip_diffusion_pct}%)`;
+      els.telSkew.textContent = `${es.max_skew_stretch_ratio}×`;
+    } else {
+      els.telSkipDiff.textContent = "—";
+      els.telSkew.textContent = "—";
+    }
+
     updateSummaryMetrics();
     renderGallery();
     setTab("gallery");
@@ -453,12 +482,16 @@
     const pairs = [
       ["Source", item.source.toUpperCase()],
       ["Realism score", item.realism_score !== "" && item.realism_score != null ? `${item.realism_score} / 100` : "—"],
+      ["Triage bucket", item.triage_bucket || "—"],
+      ["Skip diffusion?", item.could_skip_diffusion === "True" ? "YES (CPU sufficient)" : (item.could_skip_diffusion === "False" ? "NO" : "—")],
+      ["SSIM vs parent", item.ssim_vs_parent !== "" && item.ssim_vs_parent != null ? item.ssim_vs_parent : "—"],
+      ["Edge similarity", item.edge_similarity !== "" && item.edge_similarity != null ? item.edge_similarity : "—"],
+      ["Skew / stretch", item.skew_stretch_ratio !== "" && item.skew_stretch_ratio != null ? `${item.skew_stretch_ratio}×` : "—"],
       ["Parent seed", item.parent_image || "—"],
       ["Sharpness", item.sharpness || "—"],
       ["Contrast std", item.contrast_std || "—"],
       ["Clipped pixels", item.clipped_ratio !== "" && item.clipped_ratio != null ? `${(parseFloat(item.clipped_ratio) * 100).toFixed(1)}%` : "—"],
       ["Seed dHash dist", item.nearest_seed_distance || "—"],
-      ["Nearest fake dist", item.nearest_kept_distance || "—"],
       ["Perceptual dHash", item.dhash || "—"],
     ];
     els.inspectorStats.innerHTML = "";
@@ -719,7 +752,8 @@
       const caps = ["CPU Realistic"];
       if (state.diffusionAvailable) caps.push("Diffusion");
       if (state.ganAvailable) caps.push("GAN");
-      els.engineStatus.textContent = `${caps.join(" + ")} Ready`;
+      const modeTag = status.studio_mode === "server" ? "Server" : "Local · Private";
+      els.engineStatus.textContent = `${modeTag} · ${caps.join(" + ")}`;
       els.engineStatus.classList.add("ready");
       els.engineStatus.title = `${state.diffusionStatus}\n${state.ganStatus}`;
       if (!state.ganAvailable) els.ganModeBtn.title = state.ganStatus;

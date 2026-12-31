@@ -2,6 +2,8 @@ import csv
 import json
 import os
 import random
+import time
+import tracemalloc
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 from PIL import Image
@@ -10,6 +12,7 @@ from .augmenter import DomainAugmenter
 from .config import GeneratorConfig
 from .dataset_manager import ClassAudit, audit_dataset, load_rgb_image
 from .diffusion_backend import DiffusionImg2ImgBackend, is_diffusion_backend_available
+from .evaluator import ImageEvaluation, evaluate_pair, summarize_evaluations
 from .gan_backend import DiffAugmentGANBackend, is_gan_backend_available
 from .quality_filter import QualityAndUniquenessFilter
 from .visualization_utils import build_contact_sheet
@@ -27,6 +30,7 @@ class ClassGenerationResult:
     avg_realism_score: Optional[float] = None
     saved_by_source: Dict[str, int] = field(default_factory=dict)
     filter_stats: Dict[str, int] = field(default_factory=dict)
+    evaluation_summary: Optional[Dict] = None
     gan_summary: Optional[Dict] = None
     diffusion_summary: Optional[Dict] = None
     notes: List[str] = field(default_factory=list)
@@ -41,6 +45,7 @@ class ClassGenerationResult:
             "avg_realism_score": self.avg_realism_score,
             "saved_by_source": self.saved_by_source,
             "filter_stats": self.filter_stats,
+            "evaluation_summary": self.evaluation_summary,
             "gan_summary": self.gan_summary,
             "diffusion_summary": self.diffusion_summary,
             "notes": self.notes,
@@ -102,7 +107,7 @@ class DataGeneratorPipeline:
         return "realistic", 0, cfg.target_per_class, 0, 0, notes
 
     def run(self) -> Dict:
-        """Execute audit, synthesis, quality/realism filtering, export, and reporting."""
+        """Execute audit, synthesis, quality/structure filtering, export, and telemetry."""
         cfg = self.config
         os.makedirs(cfg.output_dir, exist_ok=True)
         audits = audit_dataset(cfg.input_dir, min_gan_samples=cfg.min_gan_samples)
@@ -111,7 +116,13 @@ class DataGeneratorPipeline:
 
         manifest_rows: List[Dict] = []
         class_results: Dict[str, ClassGenerationResult] = {}
+        all_evals: List[ImageEvaluation] = []
         contact_samples: Dict[str, Tuple[List[Image.Image], List[Tuple[Image.Image, str]]]] = {}
+
+        was_tracing = tracemalloc.is_tracing()
+        if not was_tracing:
+            tracemalloc.start()
+        t_run_start = time.perf_counter_ns()
 
         print(f"=== Synthetic Data Generator ({cfg.mode.upper()} | preset={cfg.preset} | size={cfg.image_size}px) ===")
         for class_idx, (class_name, audit) in enumerate(audits.items()):
@@ -156,6 +167,7 @@ class DataGeneratorPipeline:
 
             saved_by_source: Dict[str, int] = {"seed": 0, "augment": 0, "realistic": 0, "gan": 0, "diffusion": 0}
             realism_scores: List[float] = []
+            class_evals: List[ImageEvaluation] = []
             preview_generated: List[Tuple[Image.Image, str]] = []
             saved_counter = 0
 
@@ -178,7 +190,7 @@ class DataGeneratorPipeline:
                 if len(preview_generated) < cfg.contact_sheet_samples_per_class:
                     preview_generated.append((img.copy(), source))
 
-            def _metrics_payload(m) -> Dict:
+            def _metrics_payload(m, ev: Optional[ImageEvaluation] = None) -> Dict:
                 return {
                     "dhash": m.dhash_hex,
                     "contrast_std": m.contrast_std,
@@ -187,9 +199,13 @@ class DataGeneratorPipeline:
                     "realism_score": m.realism_score,
                     "nearest_seed_distance": m.nearest_seed_distance,
                     "nearest_kept_distance": m.nearest_kept_distance,
+                    "ssim_vs_parent": ev.ssim_vs_parent if ev else "",
+                    "edge_similarity": ev.edge_similarity if ev else "",
+                    "skew_stretch_ratio": ev.skew_stretch_ratio if ev else "",
+                    "triage_bucket": ev.triage_bucket if ev else "",
+                    "could_skip_diffusion": ev.could_skip_diffusion if ev else "",
                 }
 
-            # Optional copy of original seeds into output folder
             if cfg.include_original_seeds:
                 for p, img in zip(audit.valid_paths, seed_images):
                     save_item(img, "seed", os.path.basename(p), {
@@ -200,9 +216,13 @@ class DataGeneratorPipeline:
                         "realism_score": "",
                         "nearest_seed_distance": 0,
                         "nearest_kept_distance": "",
+                        "ssim_vs_parent": 1.0,
+                        "edge_similarity": 1.0,
+                        "skew_stretch_ratio": 1.0,
+                        "triage_bucket": "seed",
+                        "could_skip_diffusion": "",
                     })
 
-            # Stage 2A: Classic augment or physics-based Realistic CPU synthesis
             def _run_transform_pool(source_label: str, target_count: int, use_realism: bool):
                 if target_count <= 0:
                     return
@@ -214,11 +234,11 @@ class DataGeneratorPipeline:
                     attempts += 1
                     ref_img = None
                     if use_realism and cfg.enable_tone_transfer and len(seed_images) > 1:
-                        # Pick a different seed as lighting/skin-tone reference
                         ref_offset = 1 + ((attempts // len(seed_images)) + src_idx) % (len(seed_images) - 1)
                         ref_img = seed_images[(src_idx + ref_offset) % len(seed_images)]
+                    parent_img = seed_images[src_idx]
                     candidate = augmenter.augment(
-                        seed_images[src_idx],
+                        parent_img,
                         reference_image=ref_img,
                         enable_realism_ops=(use_realism and cfg.enable_realism_ops),
                         enable_tone_transfer=(use_realism and cfg.enable_tone_transfer),
@@ -226,8 +246,16 @@ class DataGeneratorPipeline:
                     )
                     m = qfilter.evaluate(candidate)
                     if m.accepted:
+                        ev = evaluate_pair(candidate, parent_img, index=saved_local)
+                        class_evals.append(ev)
+                        all_evals.append(ev)
                         saved_local += 1
-                        save_item(candidate, source_label, os.path.basename(audit.valid_paths[src_idx]), _metrics_payload(m))
+                        save_item(
+                            candidate,
+                            source_label,
+                            os.path.basename(audit.valid_paths[src_idx]),
+                            _metrics_payload(m, ev),
+                        )
                 if saved_local < target_count:
                     notes.append(
                         f"{source_label.capitalize()} reached {saved_local}/{target_count} unique samples after {attempts} attempts. "
@@ -237,7 +265,6 @@ class DataGeneratorPipeline:
             _run_transform_pool("augment", aug_target, use_realism=False)
             _run_transform_pool("realistic", real_target, use_realism=True)
 
-            # Stage 2B: DiffAugment GAN training & generation
             gan_summary_dict = None
             if gan_target > 0:
                 gan_train_pool: List[Image.Image] = list(seed_images)
@@ -249,7 +276,6 @@ class DataGeneratorPipeline:
                             enable_realism_ops=cfg.enable_realism_ops,
                         )
                     )
-
                 backend = DiffAugmentGANBackend(
                     image_size=cfg.image_size,
                     latent_dim=cfg.latent_dim,
@@ -282,13 +308,10 @@ class DataGeneratorPipeline:
                         m = qfilter.evaluate(cand)
                         if m.accepted:
                             gan_saved += 1
-                            save_item(cand, "gan", "latent_z", _metrics_payload(m))
+                            save_item(cand, "gan", "latent_z", _metrics_payload(m, None))
                 if gan_saved < gan_target:
-                    notes.append(
-                        f"GAN reached {gan_saved}/{gan_target} accepted samples after {rounds} rounds."
-                    )
+                    notes.append(f"GAN reached {gan_saved}/{gan_target} accepted samples after {rounds} rounds.")
 
-            # Stage 2C: Pretrained Stable Diffusion Img2Img + optional LoRA
             diff_summary_dict = None
             if diff_target > 0:
                 diff_backend = DiffusionImg2ImgBackend(
@@ -321,19 +344,26 @@ class DataGeneratorPipeline:
                             break
                         m = qfilter.evaluate(cand)
                         if m.accepted:
+                            parent_idx = idx % len(seed_images)
+                            ev = evaluate_pair(cand, seed_images[parent_idx], index=diff_saved)
+                            class_evals.append(ev)
+                            all_evals.append(ev)
                             diff_saved += 1
-                            parent_name = os.path.basename(audit.valid_paths[idx % len(audit.valid_paths)])
-                            save_item(cand, "diffusion", parent_name, _metrics_payload(m))
+                            save_item(
+                                cand,
+                                "diffusion",
+                                os.path.basename(audit.valid_paths[parent_idx]),
+                                _metrics_payload(m, ev),
+                            )
                 if diff_saved < diff_target:
-                    notes.append(
-                        f"Diffusion reached {diff_saved}/{diff_target} accepted samples after {rounds} rounds."
-                    )
+                    notes.append(f"Diffusion reached {diff_saved}/{diff_target} accepted samples after {rounds} rounds.")
 
             contact_samples[class_name] = (
                 seed_images[:cfg.contact_sheet_samples_per_class],
                 preview_generated,
             )
             avg_realism = round(sum(realism_scores) / len(realism_scores), 1) if realism_scores else None
+            cls_eval_summary = summarize_evaluations(class_evals) if class_evals else None
 
             class_results[class_name] = ClassGenerationResult(
                 class_name=class_name,
@@ -344,6 +374,7 @@ class DataGeneratorPipeline:
                 avg_realism_score=avg_realism,
                 saved_by_source=saved_by_source,
                 filter_stats=qfilter.stats.to_dict(),
+                evaluation_summary=cls_eval_summary,
                 gan_summary=gan_summary_dict,
                 diffusion_summary=diff_summary_dict,
                 notes=notes,
@@ -354,8 +385,22 @@ class DataGeneratorPipeline:
                 f"diff={saved_by_source['diffusion']}, seed={saved_by_source['seed']}) | "
                 f"Avg realism: {avg_realism} | Filter accepted {qfilter.stats.accepted}/{qfilter.stats.evaluated}"
             )
+            if cls_eval_summary:
+                print(
+                    f"  Skip-Diffusion eligible: {cls_eval_summary['could_skip_diffusion_count']}/"
+                    f"{cls_eval_summary['total_images']} ({cls_eval_summary['could_skip_diffusion_pct']}%)"
+                )
             for note in notes:
                 print(f"  Note: {note}")
+
+        total_wall_ms = (time.perf_counter_ns() - t_run_start) / 1_000_000.0
+        _, peak_bytes = tracemalloc.get_traced_memory()
+        if not was_tracing:
+            tracemalloc.stop()
+
+        total_generated = sum(r.saved_count for r in class_results.values())
+        avg_ms_per_img = round(total_wall_ms / max(1, total_generated), 2)
+        throughput = round(total_generated / max(0.001, total_wall_ms / 1000.0), 1)
 
         # Export manifest.csv
         manifest_path = os.path.join(cfg.output_dir, "manifest.csv")
@@ -363,6 +408,8 @@ class DataGeneratorPipeline:
             "class_name", "filename", "source", "parent_image",
             "dhash", "contrast_std", "sharpness", "clipped_ratio", "realism_score",
             "nearest_seed_distance", "nearest_kept_distance",
+            "ssim_vs_parent", "edge_similarity", "skew_stretch_ratio",
+            "triage_bucket", "could_skip_diffusion",
         ]
         with open(manifest_path, "w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -382,13 +429,25 @@ class DataGeneratorPipeline:
 
         gan_ok, gan_reason = is_gan_backend_available()
         diff_ok, diff_reason = is_diffusion_backend_available()
+        eval_summary = summarize_evaluations(all_evals) if all_evals else None
+
         report = {
             "config": cfg.to_dict(),
             "gan_backend_available": gan_ok,
             "gan_backend_status": gan_reason,
             "diffusion_backend_available": diff_ok,
             "diffusion_backend_status": diff_reason,
-            "total_generated_images": sum(r.saved_count for r in class_results.values()),
+            "total_generated_images": total_generated,
+            "performance": {
+                "total_wall_ms": round(total_wall_ms, 1),
+                "avg_latency_ms": avg_ms_per_img,
+                "avg_latency_us": round(avg_ms_per_img * 1000.0, 1),
+                "throughput_img_per_sec": throughput,
+                "peak_memory_kb": round(peak_bytes / 1024.0, 1),
+                "peak_memory_mb": round(peak_bytes / (1024.0 * 1024.0), 3),
+                "compute_device": "gpu" if (diff_ok or gan_ok) else "cpu",
+            },
+            "evaluation_summary": eval_summary,
             "manifest_path": manifest_path,
             "contact_sheet_path": contact_sheet_path,
             "classes": {k: v.to_dict() for k, v in class_results.items()},
@@ -399,8 +458,5 @@ class DataGeneratorPipeline:
             json.dump(report, f, indent=2)
 
         print(f"\nDone! Output directory: {cfg.output_dir}")
-        print(f"  Manifest: {manifest_path}")
-        print(f"  Report:   {report_path}")
-        if contact_sheet_path:
-            print(f"  Contact:  {contact_sheet_path}")
+        print(f"  Performance: {avg_ms_per_img} ms/img | {throughput} img/s | Peak RAM: {report['performance']['peak_memory_mb']} MB")
         return report

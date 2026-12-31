@@ -153,6 +153,11 @@ def _list_seeds(session_id: str) -> Dict:
     return {"session_id": session_id, "total_seeds": total, "classes": classes}
 
 
+STUDIO_MODE = os.environ.get("STUDIO_MODE", "local").strip().lower()
+if STUDIO_MODE not in ("local", "server"):
+    STUDIO_MODE = "local"
+
+
 @app.get("/")
 def serve_index():
     index_file = WEB_DIR / "index.html"
@@ -164,9 +169,14 @@ def serve_index():
 @app.get("/api/status")
 def api_status():
     gan_ok, gan_reason = is_gan_backend_available()
+    diff_ok, diff_reason = is_diffusion_backend_available()
     return {
+        "studio_mode": STUDIO_MODE,
+        "privacy_mode": "local_only" if STUDIO_MODE == "local" else "hosted_server",
         "gan_available": gan_ok,
         "gan_status": gan_reason,
+        "diffusion_available": diff_ok,
+        "diffusion_status": diff_reason,
         "modes": list(VALID_MODES),
         "presets": list(VALID_PRESETS),
         "image_sizes": [64, 128, 256],
@@ -361,11 +371,15 @@ def generate_dataset(session_id: str, req: GenerateRequest):
                 })
 
     os.utime(sdir, None)
-    return {
+    perf = report.get("performance", {})
+    response_payload = {
         "session_id": session_id,
         "run_id": run_id,
+        "studio_mode": STUDIO_MODE,
         "elapsed_seconds": elapsed_sec,
+        "throughput_img_per_sec": perf.get("throughput_img_per_sec"),
         "total_generated_images": report["total_generated_images"],
+        "evaluation_summary": report.get("evaluation_summary"),
         "gan_backend_available": report["gan_backend_available"],
         "gan_backend_status": report["gan_backend_status"],
         "diffusion_backend_available": report["diffusion_backend_available"],
@@ -380,6 +394,17 @@ def generate_dataset(session_id: str, req: GenerateRequest):
         "config": report["config"],
         "items": items,
     }
+    # Policy: expose detailed latency, memory & compute device ONLY in local/on-device mode.
+    # In shared server mode, hide internal memory consumption from end users.
+    if STUDIO_MODE == "local":
+        response_payload["resource_metrics"] = {
+            "avg_latency_ms": perf.get("avg_latency_ms"),
+            "avg_latency_us": perf.get("avg_latency_us"),
+            "peak_memory_kb": perf.get("peak_memory_kb"),
+            "peak_memory_mb": perf.get("peak_memory_mb"),
+            "compute_device": perf.get("compute_device"),
+        }
+    return response_payload
 
 
 @app.get("/api/sessions/{session_id}/generated/{run_id}/{class_name}/{filename}")

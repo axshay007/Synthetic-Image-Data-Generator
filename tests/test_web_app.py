@@ -88,6 +88,36 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual(class_names, {"injury", "fungal_infection"})
         self.assertEqual(demo["total_seeds"], 20)
 
+    def test_studio_mode_local_vs_server_metrics(self):
+        session = web_app.create_session()
+        sid = session["session_id"]
+        web_app.load_demo_seeds(sid)
+        req = web_app.GenerateRequest(
+            mode="realistic",
+            preset="photoreal_medical",
+            target_per_class=2,
+            image_size=64,
+            min_hash_distance=1,
+            min_seed_hash_distance=0,
+        )
+
+        orig_mode = web_app.STUDIO_MODE
+        try:
+            web_app.STUDIO_MODE = "local"
+            local_res = web_app.generate_dataset(sid, req)
+            self.assertIn("resource_metrics", local_res)
+            self.assertIn("peak_memory_mb", local_res["resource_metrics"])
+            self.assertIn("avg_latency_ms", local_res["resource_metrics"])
+            self.assertIn("evaluation_summary", local_res)
+
+            web_app.STUDIO_MODE = "server"
+            server_res = web_app.generate_dataset(sid, req)
+            self.assertNotIn("resource_metrics", server_res)
+            self.assertIn("throughput_img_per_sec", server_res)
+            self.assertIn("evaluation_summary", server_res)
+        finally:
+            web_app.STUDIO_MODE = orig_mode
+
 
 if __name__ == "__main__":
     unittest.main()

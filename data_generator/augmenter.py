@@ -260,6 +260,7 @@ class DomainAugmenter:
         enable_realism_ops: bool = False,
         enable_tone_transfer: bool = False,
         tone_transfer_strength: float = 0.45,
+        use_fast_cache: bool = True,
     ) -> Image.Image:
         """Create a single randomized, label-preserving synthetic variant."""
         p = self.preset
@@ -315,13 +316,13 @@ class DomainAugmenter:
         # 7. Real-world lighting gradient, white balance, gamma & lens vignette
         if enable_realism_ops:
             if self.rng.random() < 0.80:
-                img = apply_directional_lighting(img, self.rng, max_strength=0.22)
+                img = apply_directional_lighting(img, self.rng, max_strength=0.22, use_fast_cache=use_fast_cache)
             if self.rng.random() < 0.65:
                 img = apply_color_temperature_shift(img, self.rng, max_shift=0.075)
             if self.rng.random() < 0.60:
-                img = apply_realistic_local_contrast(img, self.rng, amount_range=(0.88, 1.15))
+                img = apply_realistic_local_contrast(img, self.rng, amount_range=(0.88, 1.15), use_fast_cache=use_fast_cache)
             if self.rng.random() < 0.55:
-                img = apply_vignette(img, self.rng, max_darkening=0.18)
+                img = apply_vignette(img, self.rng, max_darkening=0.18, use_fast_cache=use_fast_cache)
 
         # 8. Mild blur or micro-noise
         if self.rng.random() < p.blur_prob:
@@ -330,7 +331,7 @@ class DomainAugmenter:
 
         if enable_realism_ops:
             if self.rng.random() < 0.72:
-                img = apply_camera_jpeg_and_noise(img, self.rng, max_noise=4.2)
+                img = apply_camera_jpeg_and_noise(img, self.rng, max_noise=4.2, use_fast_cache=use_fast_cache)
         elif self.rng.random() < p.noise_prob:
             img = _apply_additive_noise(img, p.noise_strength, self.rng)
 
