@@ -56,6 +56,25 @@ PRESETS = {
         cutout_prob=0.0,
         max_cutout_frac=0.0,
     ),
+    # Upright portrait/face preset (e.g., facial acne): disables vertical flip
+    # and constrains rotation so faces are never flipped upside-down.
+    "photoreal_face": AugmentationPreset(
+        max_rotation_deg=12.0,
+        allow_hflip=True,
+        allow_vflip=False,
+        crop_scale_range=(0.80, 0.95),
+        brightness_range=(0.88, 1.10),
+        contrast_range=(0.90, 1.12),
+        color_range=(0.90, 1.10),
+        sharpness_range=(0.90, 1.22),
+        perspective_strength=0.035,
+        blur_prob=0.10,
+        max_blur_radius=0.7,
+        noise_prob=0.0,
+        noise_strength=4.0,
+        cutout_prob=0.0,
+        max_cutout_frac=0.0,
+    ),
     # Conservative color/lighting & geometry so skin lesions, injuries, and fungal
     # infections keep clinically recognizable color and border characteristics.
     "medical_skin": AugmentationPreset(

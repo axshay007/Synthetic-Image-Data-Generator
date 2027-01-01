@@ -12,6 +12,7 @@ https://axshay007.github.io/Synthetic-Image-Data-Generator/
   - **27.38× CPU speedup** (`690.72 ms → 25.23 ms/img`, `96.3%` faster) and **4.3× lower peak RAM** (`2,474 KB → 578 KB`) via deterministic LUTs, cached lighting/vignette masks, and noise-tile bank.
   - **63.6% (`28/44`)** valid without Diffusion; **100% (`44/44`)** of skewed/stretched images (`1.85×` horizontal stretch) and **100% (`44/44`)** of duplicates caught automatically.
 - [`DESIGN_DECISIONS.md`](DESIGN_DECISIONS.md) — Why each method was chosen, optimization story, local vs. server metric policy, privacy-first positioning, and tough interview Q&A.
+- **Forensic Dataset Worthiness Auditor (`evaluate_dataset.py`):** Run `python3 evaluate_dataset.py your_export.zip --output_dir audit_out` to check whether images are truly AI-generated or transformed copies, detect hidden duplicated/pre-augmented seed lineages, flag dark-border/triangle padding & clipping (`KEEP` / `CAUTION` / `DROP`), measure pairwise diversity, and generate a color-coded `audit_flagged_sheet.png`.
 - **1-Command Privacy-First Local Run:** `./run_local.sh` (macOS/Linux) or `run_local.bat` (Windows) — binds strictly to `127.0.0.1:8000` with `STUDIO_MODE=local`.
 
 ## Features

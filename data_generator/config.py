@@ -3,7 +3,7 @@ from typing import Dict, Any, Optional
 
 
 VALID_MODES = ("augment", "realistic", "gan", "diffusion", "hybrid")
-VALID_PRESETS = ("photoreal_medical", "medical_skin", "general", "strict")
+VALID_PRESETS = ("photoreal_medical", "photoreal_face", "medical_skin", "general", "strict")
 
 
 @dataclass
