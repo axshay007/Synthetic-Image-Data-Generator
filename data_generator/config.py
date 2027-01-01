@@ -41,15 +41,16 @@ class GeneratorConfig:
     gan_seed_multiplier: int = 4  # Pre-augment real seeds before GAN training
     slerp_fraction: float = 0.35  # Fraction of GAN samples drawn via SLERP interpolation
 
-    # Pretrained Diffusion Img2Img + LoRA controls (GPU recommended)
-    diffusion_model_id: str = "runwayml/stable-diffusion-v1-5"
+    # Pretrained Diffusion + LoRA / DreamBooth + LoRA controls (GPU recommended)
+    diffusion_mode: str = "auto"  # 'auto' (txt2img if LoRA set else img2img), 'txt2img', or 'img2img'
+    diffusion_model_id: Optional[str] = None  # Defaults to lora_metadata.json or SD v1.5
     diffusion_prompt: Optional[str] = None
     diffusion_negative_prompt: Optional[str] = None
     diffusion_strength: float = 0.45
     diffusion_guidance_scale: float = 7.0
-    diffusion_steps: int = 25
+    diffusion_steps: int = 28
     lora_path: Optional[str] = None
-    lora_scale: float = 0.8
+    lora_scale: float = 0.85
 
     # Quality & uniqueness filtering
     min_contrast_std: float = 6.0  # Reject nearly flat/solid-color images (0-255 scale)
@@ -70,6 +71,8 @@ class GeneratorConfig:
             raise ValueError(f"mode must be one of {VALID_MODES}, got '{self.mode}'")
         if self.preset not in VALID_PRESETS:
             raise ValueError(f"preset must be one of {VALID_PRESETS}, got '{self.preset}'")
+        if self.diffusion_mode not in ("auto", "txt2img", "img2img"):
+            raise ValueError(f"diffusion_mode must be 'auto', 'txt2img', or 'img2img', got '{self.diffusion_mode}'")
         if self.target_per_class < 1:
             raise ValueError("target_per_class must be >= 1")
         if self.image_size < 32:

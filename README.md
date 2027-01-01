@@ -13,6 +13,7 @@ https://axshay007.github.io/Synthetic-Image-Data-Generator/
   - **63.6% (`28/44`)** valid without Diffusion; **100% (`44/44`)** of skewed/stretched images (`1.85×` horizontal stretch) and **100% (`44/44`)** of duplicates caught automatically.
 - [`DESIGN_DECISIONS.md`](DESIGN_DECISIONS.md) — Why each method was chosen, optimization story, local vs. server metric policy, privacy-first positioning, and tough interview Q&A.
 - **Forensic Dataset Worthiness Auditor (`evaluate_dataset.py`):** Run `python3 evaluate_dataset.py your_export.zip --output_dir audit_out` to check whether images are truly AI-generated or transformed copies, detect hidden duplicated/pre-augmented seed lineages, flag dark-border/triangle padding & clipping (`KEEP` / `CAUTION` / `DROP`), measure pairwise diversity, and generate a color-coded `audit_flagged_sheet.png`.
+- **DreamBooth + LoRA High-Quality Image Generation:** Train on 20–200 real images (with automatic black-triangle/duplicate seed cleaning, prior-preservation loss, Min-SNR weighting, and `vflip=False` for faces) using [`scripts/train_dreambooth_lora.py`](scripts/train_dreambooth_lora.py) or the 1-click free GPU notebook [`notebooks/DreamBooth_LoRA_Colab.ipynb`](notebooks/DreamBooth_LoRA_Colab.ipynb). See [`docs/PHOTOREALISTIC_DIFFUSION_GUIDE.md`](docs/PHOTOREALISTIC_DIFFUSION_GUIDE.md).
 - **1-Command Privacy-First Local Run:** `./run_local.sh` (macOS/Linux) or `run_local.bat` (Windows) — binds strictly to `127.0.0.1:8000` with `STUDIO_MODE=local`.
 
 ## Features

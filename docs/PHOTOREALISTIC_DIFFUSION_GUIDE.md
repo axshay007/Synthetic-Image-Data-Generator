@@ -1,45 +1,80 @@
-# Photorealistic Synthesis Guide (20–200 Seed Images)
+# Diffusion + LoRA & DreamBooth + LoRA Guide (High-Quality Image Generation)
 
-This project supports **three levels of realism**, depending on your hardware:
+Use this guide when you want **truly novel, photorealistic generated images** (not transformed copies of your seeds) from **20–200 real images** (e.g., acne, injuries, fungal infections).
 
-| Level | Mode | Hardware Needed | Best Seed Count | How It Works |
-| :--- | :--- | :--- | :--- | :--- |
-| **1. Fast Real-Camera Augmentation** | `realistic` | CPU (works right now) | 10–200+ | Cross-seed skin/lighting **tone transfer**, **elastic contour mesh warp**, **directional lighting/shadow gradients**, **color temperature shift**, **lens vignette**, **signal-aware sensor noise & JPEG ISP artifacts**, and **interior rotation trim** (zero flat corners). |
-| **2. Few-Shot GAN** | `gan` | GPU + TensorFlow | 200–1,000+ | Per-class **DiffAugment DCGAN** with label smoothing, EMA shadow weights, and SLERP latent interpolation. |
-| **3. Photorealistic Diffusion + LoRA** | `diffusion` | GPU (Colab T4 / RTX) | 20–200+ | **Pretrained Stable Diffusion Img2Img** (optionally paired with a custom **LoRA** adapter trained on your exact domain) synthesizes brand-new realistic skin textures, lighting, and anatomy. |
+## 1. Plain Augmentation vs. LoRA vs. DreamBooth + LoRA
 
-## Upgrading to Photorealistic Diffusion on a GPU
+| Method | Truly Novel Subjects? | Seed Count | Hardware | Best Use Case |
+| :--- | :---: | :---: | :--- | :--- |
+| **`realistic` (CPU Physics Engine)** | No (transforms seeds) | 10–200+ | CPU / Browser | Fast (`25 ms/img`), zero GPU, private on-device |
+| **Plain LoRA (`scripts/train_lora.py`)** | Partial | 50–200+ | GPU (12–16 GB) | Style/texture adaptation when you have clean diverse seeds |
+| **DreamBooth + LoRA (`scripts/train_dreambooth_lora.py`)** | **Yes (brand-new `txt2img` images!)** | **20–200** | **Free Colab T4 (16 GB)** | **Best quality for small medical/domain datasets!** Uses a unique token (`sksacne`) + **prior-preservation loss** to prevent overfitting and keep faces/skin sharp & diverse. |
 
-### 1. Install Diffusion Dependencies
+## 2. Easiest Way (No Local GPU): Google Colab T4 Notebook
+
+Open [`notebooks/DreamBooth_LoRA_Colab.ipynb`](../notebooks/DreamBooth_LoRA_Colab.ipynb) in Google Colab (**Runtime → T4 GPU**):
+1. Upload a ZIP of your **clean** seed images (e.g., `acne.zip`).
+2. Step 3 automatically runs our **black-triangle, clipping, blur & duplicate seed cleaner** before training so bad pre-rotated images never poison the LoRA weights.
+3. Trains **DreamBooth + LoRA** with prior-preservation loss, Min-SNR weighting (`gamma=5.0`), and `vflip=False` (faces stay upright!).
+4. Generates brand-new `txt2img` (or seed-guided `img2img`) images at `512×512`.
+5. Automatically runs [`evaluate_dataset.py`](../evaluate_dataset.py) and displays the color-coded **`KEEP / CAUTION / DROP`** sheet.
+6. Downloads **both** your generated dataset ZIP and the trained LoRA weights!
+
+## 3. Running Locally on a CUDA GPU (CLI)
+
+### Step A — Install GPU dependencies
 ```bash
 pip install -r requirements-diffusion.txt
 ```
 
-### 2. Generate Immediately with Pretrained Img2Img
+### Step B — Train DreamBooth + LoRA
+```bash
+python3 scripts/train_dreambooth_lora.py \
+  --data_dir my_raw_data/acne \
+  --output_dir lora_acne \
+  --instance_token sksacne \
+  --class_noun "facial acne close-up portrait" \
+  --with_prior_preservation \
+  --num_class_images 60 \
+  --steps 600 \
+  --rank 16 \
+  --save_sample_grid
+```
+
+> **Tip for 10–30 seeds:** Add `--train_text_encoder` and start with `--steps 400–500` to bind the concept faster without overfitting.  
+> **For top-down skin moles (not faces):** Add `--allow_vflip`. Leave it OFF for portrait/face acne!
+
+### Step C — Generate Truly Novel Images (`txt2img`)
+`generate_data.py` automatically reads `lora_acne/lora_metadata.json`, picks `txt2img` in `auto` mode, loads the exact base model ID, and applies your DreamBooth rare token prompt:
+
 ```bash
 python3 generate_data.py \
   --input my_raw_data \
-  --output photoreal_dataset \
+  --output novel_acne_dataset \
   --mode diffusion \
-  --diffusion_strength 0.45 \
-  --diffusion_prompt "close-up clinical photograph of {class}, natural skin texture, DSLR" \
+  --diffusion_mode txt2img \
+  --lora_path lora_acne \
+  --lora_scale 0.85 \
+  --diffusion_steps 28 \
   --target_per_class 200 \
-  --image_size 256
+  --image_size 512 \
+  --min_hash_distance 4
 ```
 
-### 3. (Recommended) Train a Custom LoRA on Your 20–200 Real Images
-For medical domains (`injury`, `fungal_infection`) where generic models may drift in appearance:
+### Step D — Audit Quality & Worthiness
 ```bash
-python3 scripts/train_lora.py \
-  --data_dir my_raw_data/injury \
-  --output_dir lora_injury \
-  --instance_prompt "a clinical close-up photograph of sksinjury lesion" \
-  --steps 400
+python3 evaluate_dataset.py novel_acne_dataset --output_dir audit_novel_acne
 ```
-Then pass `--lora_path lora_injury` to `generate_data.py` or paste `lora_injury` into the **LoRA Weights Path** box in the Web Studio!
 
-## Tips for Maximum Realism & Clinical Validity
-1. **Split `train` / `val` / `test` BEFORE generating** — never leak synthetic variants of test images into training.
-2. **Start with `strength = 0.35–0.45`** for Img2Img: higher values create more novelty, lower values preserve pathology accuracy.
-3. **Always review the Contact Sheet** and exclude any off-distribution artifacts before clicking **Download ZIP**.
-4. **Use the Realism Score (0–100)** column/sort in the Web Studio to prioritize sharp, well-exposed, non-clipped, diverse images.
+## 4. Recommended Hyperparameters by Seed Count
+
+| Clean Unique Seeds | Recommended `--steps` | `--rank` | `--with_prior_preservation` | `--train_text_encoder` | `--num_class_images` |
+| :--- | ---: | ---: | :---: | :---: | ---: |
+| **15–30** | `400–500` | `8–16` | Yes (`lambda=1.0`) | Yes (`2e-5`) | `50` |
+| **30–100** | `600–900` | `16` | Yes (`lambda=1.0`) | Optional | `60–80` |
+| **100–200+** | `1000–1400` | `16–32` | Yes (`lambda=0.8`) | No | `80–120` |
+
+## 5. Plugging Your Trained LoRA Back Into the Local Web Studio
+After downloading `lora_acne/` from Colab onto your GPU machine:
+1. Launch `./run_local.sh` (with `requirements-diffusion.txt` installed in `.venv`).
+2. Select mode **`Diffusion`**, open **Quality, uniqueness, Diffusion & GAN tuning**, paste `lora_acne/` into **LoRA weights path**, and click **Generate Dataset**!

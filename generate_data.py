@@ -103,10 +103,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--latent_dim", type=int, default=128, help="GAN latent vector size")
     parser.add_argument("--no_diffaugment", action="store_true", help="Disable DiffAugment during GAN training")
     parser.add_argument("--save_models", type=str, default=None, help="Directory to save trained GAN weights")
-    parser.add_argument("--diffusion_prompt", type=str, default=None, help="Custom prompt for diffusion mode (supports {class})")
+    parser.add_argument("--diffusion_mode", choices=("auto", "txt2img", "img2img"), default="auto", help="Diffusion synthesis mode ('auto' picks txt2img when LoRA is loaded)")
+    parser.add_argument("--diffusion_model_id", type=str, default=None, help="Base Hugging Face model ID (e.g. runwayml/stable-diffusion-v1-5 or SDXL)")
+    parser.add_argument("--diffusion_prompt", type=str, default=None, help="Custom prompt for diffusion mode (supports {class} and {token})")
     parser.add_argument("--diffusion_strength", type=float, default=0.45, help="Img2Img denoise strength (0.15-0.85)")
-    parser.add_argument("--diffusion_steps", type=int, default=25, help="Diffusion inference steps")
-    parser.add_argument("--lora_path", type=str, default=None, help="Optional LoRA weights path/dir for diffusion mode")
+    parser.add_argument("--diffusion_steps", type=int, default=28, help="Diffusion inference steps")
+    parser.add_argument("--lora_path", type=str, default=None, help="Optional LoRA / DreamBooth+LoRA weights folder")
+    parser.add_argument("--lora_scale", type=float, default=0.85, help="LoRA adapter strength (0.4-1.1)")
     parser.add_argument("--min_hash_distance", type=int, default=3, help="Min dHash Hamming distance between kept fakes")
     parser.add_argument("--min_seed_hash_distance", type=int, default=1, help="Min dHash Hamming distance vs raw seeds")
     parser.add_argument("--include_seeds", action="store_true", help="Also copy original seed images into output")
@@ -146,10 +149,13 @@ def main() -> None:
         gan_batch_size=args.batch_size,
         latent_dim=args.latent_dim,
         use_diffaugment=not args.no_diffaugment,
+        diffusion_mode=args.diffusion_mode,
+        diffusion_model_id=args.diffusion_model_id,
         diffusion_prompt=args.diffusion_prompt,
         diffusion_strength=args.diffusion_strength,
         diffusion_steps=args.diffusion_steps,
         lora_path=args.lora_path,
+        lora_scale=args.lora_scale,
         min_hash_distance=args.min_hash_distance,
         min_seed_hash_distance=args.min_seed_hash_distance,
     )

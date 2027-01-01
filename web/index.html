@@ -189,13 +189,25 @@
               <label class="field-label" for="diffusionStrengthInput">Img2Img strength</label>
               <input id="diffusionStrengthInput" type="number" class="text-input mono" min="0.15" max="0.85" step="0.05" value="0.45" />
             </div>
-            <div class="field-group span-2">
-              <label class="field-label" for="diffusionPromptInput">Diffusion prompt (optional, use {class})</label>
-              <input id="diffusionPromptInput" type="text" class="text-input" placeholder="close-up clinical photo of {class}, DSLR" />
+            <div class="field-group">
+              <label class="field-label" for="diffusionModeSelect">Diffusion type</label>
+              <select id="diffusionModeSelect" class="select-input">
+                <option value="auto" selected>Auto (txt2img w/ LoRA)</option>
+                <option value="txt2img">DreamBooth txt2img</option>
+                <option value="img2img">Seed img2img</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="loraScaleInput">LoRA scale</label>
+              <input id="loraScaleInput" type="number" class="text-input mono" min="0.1" max="1.5" step="0.05" value="0.85" />
             </div>
             <div class="field-group span-2">
-              <label class="field-label" for="loraPathInput">LoRA weights path (optional)</label>
-              <input id="loraPathInput" type="text" class="text-input mono" placeholder="lora_injury/" />
+              <label class="field-label" for="diffusionPromptInput">Diffusion prompt (optional, use {class} / {token})</label>
+              <input id="diffusionPromptInput" type="text" class="text-input" placeholder="close-up clinical photo of {token} {class}, DSLR" />
+            </div>
+            <div class="field-group span-2">
+              <label class="field-label" for="loraPathInput">LoRA / DreamBooth weights folder (optional)</label>
+              <input id="loraPathInput" type="text" class="text-input mono" placeholder="lora_acne/" />
             </div>
             <div class="field-group">
               <label class="field-label" for="ganRatioInput">AI ratio (hybrid)</label>
@@ -391,6 +403,6 @@
   <!-- Toast Container -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=1.3.0"></script>
+  <script src="/static/app.js?v=1.4.0"></script>
 </body>
 </html>

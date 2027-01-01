@@ -60,10 +60,13 @@ class GenerateRequest(BaseModel):
     min_gan_samples: int = Field(default=50, ge=5, le=1000)
     gan_epochs: int = Field(default=100, ge=1, le=1000)
     latent_dim: int = Field(default=128, ge=8, le=512)
+    diffusion_mode: str = "auto"
+    diffusion_model_id: Optional[str] = None
     diffusion_prompt: Optional[str] = None
     diffusion_strength: float = Field(default=0.45, ge=0.15, le=0.85)
-    diffusion_steps: int = Field(default=25, ge=5, le=100)
+    diffusion_steps: int = Field(default=28, ge=5, le=100)
     lora_path: Optional[str] = None
+    lora_scale: float = Field(default=0.85, ge=0.1, le=1.5)
     min_hash_distance: int = Field(default=2, ge=0, le=64)
     min_seed_hash_distance: int = Field(default=1, ge=0, le=64)
     min_sharpness: float = Field(default=1.5, ge=0.0, le=100.0)
@@ -331,10 +334,13 @@ def generate_dataset(session_id: str, req: GenerateRequest):
         min_gan_samples=req.min_gan_samples,
         gan_epochs=req.gan_epochs,
         latent_dim=req.latent_dim,
+        diffusion_mode=req.diffusion_mode,
+        diffusion_model_id=req.diffusion_model_id or None,
         diffusion_prompt=req.diffusion_prompt or None,
         diffusion_strength=req.diffusion_strength,
         diffusion_steps=req.diffusion_steps,
         lora_path=req.lora_path or None,
+        lora_scale=req.lora_scale,
         min_hash_distance=req.min_hash_distance,
         min_seed_hash_distance=req.min_seed_hash_distance,
         min_sharpness=req.min_sharpness,

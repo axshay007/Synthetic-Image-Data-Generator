@@ -314,6 +314,8 @@ class DataGeneratorPipeline:
 
             diff_summary_dict = None
             if diff_target > 0:
+                from .diffusion_backend import resolve_diffusion_mode
+                resolved_diff_mode = resolve_diffusion_mode(cfg.diffusion_mode, cfg.lora_path)
                 diff_backend = DiffusionImg2ImgBackend(
                     model_id=cfg.diffusion_model_id,
                     lora_path=cfg.lora_path,
@@ -330,33 +332,46 @@ class DataGeneratorPipeline:
                     rounds += 1
                     deficit = diff_target - diff_saved
                     draw_count = deficit if rounds == 1 else max(deficit, int(deficit * 1.25))
-                    candidates, diff_summary = diff_backend.generate_from_seeds(
-                        class_name=class_name,
-                        seed_images=seed_images,
-                        num_images=draw_count,
-                        target_size=cfg.image_size,
-                        prompt=cfg.diffusion_prompt,
-                        negative_prompt=cfg.diffusion_negative_prompt,
-                    )
+                    if resolved_diff_mode == "txt2img":
+                        candidates, diff_summary = diff_backend.generate_txt2img(
+                            class_name=class_name,
+                            num_images=draw_count,
+                            target_size=cfg.image_size,
+                            prompt=cfg.diffusion_prompt,
+                            negative_prompt=cfg.diffusion_negative_prompt,
+                        )
+                    else:
+                        candidates, diff_summary = diff_backend.generate_from_seeds(
+                            class_name=class_name,
+                            seed_images=seed_images,
+                            num_images=draw_count,
+                            target_size=cfg.image_size,
+                            prompt=cfg.diffusion_prompt,
+                            negative_prompt=cfg.diffusion_negative_prompt,
+                        )
                     diff_summary_dict = diff_summary.to_dict()
                     for idx, cand in enumerate(candidates):
                         if diff_saved >= diff_target:
                             break
                         m = qfilter.evaluate(cand)
                         if m.accepted:
-                            parent_idx = idx % len(seed_images)
-                            ev = evaluate_pair(cand, seed_images[parent_idx], index=diff_saved)
-                            class_evals.append(ev)
-                            all_evals.append(ev)
-                            diff_saved += 1
-                            save_item(
-                                cand,
-                                "diffusion",
-                                os.path.basename(audit.valid_paths[parent_idx]),
-                                _metrics_payload(m, ev),
-                            )
+                            if resolved_diff_mode == "txt2img":
+                                diff_saved += 1
+                                save_item(cand, "diffusion", "dreambooth_txt2img", _metrics_payload(m, None))
+                            else:
+                                parent_idx = idx % len(seed_images)
+                                ev = evaluate_pair(cand, seed_images[parent_idx], index=diff_saved)
+                                class_evals.append(ev)
+                                all_evals.append(ev)
+                                diff_saved += 1
+                                save_item(
+                                    cand,
+                                    "diffusion",
+                                    os.path.basename(audit.valid_paths[parent_idx]),
+                                    _metrics_payload(m, ev),
+                                )
                 if diff_saved < diff_target:
-                    notes.append(f"Diffusion reached {diff_saved}/{diff_target} accepted samples after {rounds} rounds.")
+                    notes.append(f"Diffusion ({resolved_diff_mode}) reached {diff_saved}/{diff_target} accepted samples after {rounds} rounds.")
 
             contact_samples[class_name] = (
                 seed_images[:cfg.contact_sheet_samples_per_class],
