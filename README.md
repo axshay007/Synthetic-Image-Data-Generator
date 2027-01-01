@@ -8,6 +8,7 @@ A modular synthetic image dataset generator designed to expand small datasets (e
 https://axshay007.github.io/Synthetic-Image-Data-Generator/
 
 **Engineering Docs & Measured Results (Interview-Ready):**
+- **[`docs/Synthetic_Image_Studio_Complete_Guide.pdf`](docs/Synthetic_Image_Studio_Complete_Guide.pdf)** — **8-page Beginner-to-Depth & Interview Handbook (PDF):** plain-English guide covering 4-way app usage, architecture diagram, every generation method (Augment → Realistic → GAN → DreamBooth + LoRA) with every new term explained in brackets `( ... )`, real measured benchmarks, your 38-image acne ZIP case study, A–Z glossary, and Top 10 Interview Q&A.
 - [`BENCHMARKS.md`](BENCHMARKS.md) — Real 44-image comparison (`naive_copy`, `classic_augment`, `realistic_uncached` vs. `realistic_cached_full`, tone ablation, and `stretch_distortion_stress`), resolution & uniqueness sweeps, and skip-diffusion triage.
   - **27.38× CPU speedup** (`690.72 ms → 25.23 ms/img`, `96.3%` faster) and **4.3× lower peak RAM** (`2,474 KB → 578 KB`) via deterministic LUTs, cached lighting/vignette masks, and noise-tile bank.
   - **63.6% (`28/44`)** valid without Diffusion; **100% (`44/44`)** of skewed/stretched images (`1.85×` horizontal stretch) and **100% (`44/44`)** of duplicates caught automatically.
